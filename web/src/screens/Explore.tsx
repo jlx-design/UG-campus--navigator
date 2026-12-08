@@ -8,6 +8,7 @@ import { Notice, SourceLink, VerificationTag, go } from '../components/common';
 import type { MapApi } from '../components/MapView';
 import { importOsm } from '../lib/api';
 import { K } from '../lib/keys';
+import { useAskLocation } from '../components/LocationAccess';
 
 /** A slim one-line note that floats over the map without hiding it. */
 function MapNote({ text, icon = 'info', kind, action, onClose }: { text: string; icon?: string; kind?: 'error'; action?: React.ReactNode; onClose?: () => void }) {
@@ -63,8 +64,9 @@ export function ExploreOverlay({ mapApi, filter, setFilter }: { mapApi: React.Mu
   const [bearing, setBearing] = useState(0);
   React.useEffect(() => { const t = setInterval(() => setBearing(mapApi.current?.bearing() ?? 0), 400); return () => clearInterval(t); }, []);
 
+  const allowLoc = useAskLocation();
   const locate = () => {
-    setLocating(true); startGeo();
+    setLocating(true); if (geo.status === 'denied') { allowLoc.ask(); return; } startGeo();
     if (geo.status === 'ok') { mapApi.current?.flyTo(geo.pos, 17); setLocating(false); }
   };
   React.useEffect(() => { if (locating && geo.status === 'ok') { mapApi.current?.flyTo(geo.pos, 17); setLocating(false); } if (geo.status === 'denied' || geo.status === 'unavailable') setLocating(false); }, [geo, locating]);
@@ -89,7 +91,8 @@ export function ExploreOverlay({ mapApi, filter, setFilter }: { mapApi: React.Mu
         {locState === 'ready' && locations.length === 0 && !hintClosed && <MapNote icon="pin" text="No places listed yet. Press and hold the map to get directions to any spot."
           action={(role === 'editor' || role === 'admin') ? <button className="note-btn" disabled={importing} onClick={runImport}>{importing ? <span className="spinner" /> : 'Import buildings'}</button> : undefined}
           onClose={() => { setHintClosed(true); try { localStorage.setItem(K('hint.empty'), '1'); } catch { /* ignore */ } }} />}
-        {geo.status === 'denied' && !geoClosed && <MapNote icon="locate" text="Location is off. Allow it in your browser settings, or pick a start point on the map." onClose={() => setGeoClosed(true)} />}
+        {geo.status === 'denied' && !geoClosed && <MapNote icon="locate" text="Location is off." action={<button className="note-btn" onClick={allowLoc.ask}>{allowLoc.label}</button>} onClose={() => setGeoClosed(true)} />}
+        {allowLoc.sheet}
         {geo.status === 'unavailable' && !geoClosed && <MapNote icon="locate" text={geo.message} onClose={() => setGeoClosed(true)} />}
       </div>
 

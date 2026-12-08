@@ -4,6 +4,7 @@ import { K } from '../lib/keys';
 import { CAMPUS } from '../config';
 import { db } from '../lib/api';
 import { useStore } from '../store';
+import { useAskLocation } from '../components/LocationAccess';
 import { Icon } from '../components/Icon';
 import { Loading, Notice } from '../components/common';
 import { fmtDate } from '../lib/geo';
@@ -19,6 +20,7 @@ export function Emergency() {
   const [err, setErr] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const me = useDetails();
+  const allowLoc = useAskLocation();
   useEffect(() => {
     db<Contact[]>('emergency_contacts', 'select=*&is_published=eq.true&order=sort_order.asc')
       .then(r => { setRows(r); try { localStorage.setItem(CACHE, JSON.stringify(r)); } catch { /* ignore */ } })
@@ -62,7 +64,8 @@ export function Emergency() {
         <div className="row"><Icon name="locate" style={{ width: 20, color: 'var(--accent)' }} /><b style={{ flex: 1 }}>Share my location</b>
           <button className="btn small" onClick={shareLocation}>{geo.status === 'ok' ? (copied ? 'Copied' : 'Share') : geo.status === 'requesting' ? <span className="spinner" /> : 'Get location'}</button></div>
         <p className="sub" style={{ margin: '6px 0 0' }}>Sends a map link of your current GPS position via your phone's share sheet, so you can tell responders or friends exactly where you are.</p>
-        {geo.status === 'denied' && <p className="error-text">Location permission is blocked for this site.</p>}
+        {geo.status === 'denied' && <p className="error-text">Location is off for this app. <button className="link-btn" onClick={allowLoc.ask}>{allowLoc.label}</button></p>}
+        {allowLoc.sheet}
       </div>
       {info.length > 0 && (<>
         <div className="section-title">Information lines (not emergency)</div>

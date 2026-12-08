@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { K } from '../lib/keys';
 import { APP_NAME } from '../config';
 import { useStore } from '../store';
+import { useAskLocation } from '../components/LocationAccess';
 import { getRoute, ApiError, db } from '../lib/api';
 import { track } from '../lib/track';
 import { Icon, maneuverIcon } from '../components/Icon';
@@ -36,6 +37,7 @@ const say = (instr: string) => instr.replace(/\s+/g, ' ').trim().replace(/\.$/, 
 export function NavigateOverlay({ mapApi }: { mapApi: React.MutableRefObject<MapApi | null> }) {
   const s = useStore();
   const { byId, destId, setDestId, route, setRoute, origin, setOrigin, geo, startGeo, navigating, setNavigating, pickingOrigin, setPickingOrigin, saved, toast, user } = s;
+  const allowLoc = useAskLocation();
   // Deep link from a reminder notification: #/navigate?to=<place id>
   useEffect(() => { const to = new URLSearchParams(location.hash.split('?')[1] || '').get('to'); if (to && byId.has(to) && to !== destId) { setRoute(null); setDestId(to); } }, [byId.size]);
   const dest = destId ? byId.get(destId) : null;
@@ -230,7 +232,7 @@ export function NavigateOverlay({ mapApi }: { mapApi: React.MutableRefObject<Map
                 </div>
               </div>
             ) : (
-              <div className="maneuver"><span className="m-ic"><span className="spinner" /></span><div className="instr">{geo.status === 'denied' ? 'Location is blocked — allow location for this site to get live directions.' : geo.status === 'unavailable' ? geo.message : 'Finding your position…'}</div></div>
+              <div className="maneuver"><span className="m-ic"><span className="spinner" /></span><div className="instr">{geo.status === 'denied' ? <>Location is off, so live directions can’t start. <button className="link-btn" onClick={allowLoc.ask}>{allowLoc.label}</button></> : geo.status === 'unavailable' ? geo.message : 'Finding your position…'}</div></div>
             )}
           </div>
           {!arrived && p?.then && p.next && p.next.distance_m < 150 && (
@@ -304,7 +306,8 @@ export function NavigateOverlay({ mapApi }: { mapApi: React.MutableRefObject<Map
             </div>
           </div>
         )}
-        {dest && origin.kind === 'gps' && geo.status === 'denied' && <Notice>Location permission is blocked, so the route can’t start from where you are. Tap “Pick on map” to choose a starting point, or allow location for this site in your browser settings.</Notice>}
+        {dest && origin.kind === 'gps' && geo.status === 'denied' && <Notice>Location is off, so the route can’t start from where you are. <button className="link-btn" onClick={allowLoc.ask}>{allowLoc.label}</button> or tap “Pick on map” to choose a starting point.</Notice>}
+        {allowLoc.sheet}
         {dest && origin.kind === 'gps' && geo.status === 'unavailable' && <Notice>{geo.message} You can tap “Pick on map” instead.</Notice>}
         {dest && dest.id !== 'pin' && dest.verification !== 'verified' && <Notice kind="info">This destination’s position comes from {dest.source_label} and is not yet verified by the app’s editors.</Notice>}
       </div>

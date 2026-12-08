@@ -187,6 +187,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 },
     );
   }, []);
+  // "Allow location" after a denial may reload the page (Safari on iPhone only re-asks after a reload).
+  // Pick up where the person was and ask straight away. See components/LocationAccess.tsx.
+  useEffect(() => {
+    let saved: string | null = null;
+    try { saved = sessionStorage.getItem(K('geo.reask')); sessionStorage.removeItem(K('geo.reask')); } catch { /* ignore */ }
+    if (saved === null) return;
+    try { const d = JSON.parse(saved); if (typeof d?.dest === 'string') setDestId(d.dest); } catch { /* ignore */ }
+    startGeo();
+  }, [startGeo]);
   const stopGeo = useCallback(() => { if (watchRef.current !== null) navigator.geolocation.clearWatch(watchRef.current); watchRef.current = null; }, []);
 
   const goDirections = useCallback((id: string) => { setRoute(null); setNavigating(false); setDestId(id); select(id); location.hash = '#/navigate'; }, []);
