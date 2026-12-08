@@ -18,6 +18,23 @@ function needsWelcome() {
 }
 if (needsWelcome()) history.replaceState(null, '', '#/welcome');
 
+// Password-reset emails link to `<app>/?token=…#/reset-password`: the auth service adds the token
+// to the page address, before the `#`, but this app reads its parameters from after the `#`.
+// Move token/error into the hash route (and out of the address bar) before anything reads it.
+(() => {
+  const q = new URLSearchParams(location.search);
+  const token = q.get('token'), error = q.get('error');
+  if (!token && !error) return;
+  const [path, qs] = (location.hash.slice(1) || '/reset-password').split('?');
+  if (!/^\/?reset-password/.test(path)) return;
+  const hp = new URLSearchParams(qs || '');
+  if (token && !hp.get('token')) hp.set('token', token);
+  if (error && !hp.get('error')) hp.set('error', error);
+  q.delete('token'); q.delete('error');
+  const rest = q.toString();
+  history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + '#' + path + '?' + hp.toString());
+})();
+
 // Non-map screens are code-split so the map opens first.
 const Fresher = lazy(() => import('./screens/Fresher').then(m => ({ default: m.FresherRoute })));
 const Updates = lazy(() => import('./screens/Updates').then(m => ({ default: m.UpdatesRoute })));

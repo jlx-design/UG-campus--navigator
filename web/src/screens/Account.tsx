@@ -118,7 +118,7 @@ export function ForgotPassword() {
   );
 }
 
-export function ResetPassword({ token }: { token: string | null }) {
+export function ResetPassword({ token, error }: { token: string | null; error?: string | null }) {
   const [pw, setPw] = useState(''); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [ok, setOk] = useState(false);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); if (!token) return; if (pw.length < 8) { setErr('Use at least 8 characters.'); return; }
@@ -126,7 +126,7 @@ export function ResetPassword({ token }: { token: string | null }) {
   };
   return (
     <AuthShell title="Choose a new password">
-      {!token && <Notice kind="error">This reset link is missing its token. Request a new link.</Notice>}
+      {!token && <Notice kind="error">{error ? 'This reset link has expired or was already used.' : 'This reset link is missing its token.'} <a href="#/forgot-password">Request a new link</a>.</Notice>}
       {ok ? <><Notice kind="info">Password updated.</Notice><a className="btn primary block" style={{ marginTop: 12 }} href="#/login">Sign in</a></> : token && (
         <form onSubmit={submit}>
           <Field label="New password" type="password" autoComplete="new-password" value={pw} onChange={e => setPw(e.target.value)} required />
@@ -326,7 +326,7 @@ export function AccountRoute({ top, params }: { top: string; params: URLSearchPa
     case 'login': return <Login />;
     case 'register': return <Register />;
     case 'forgot-password': return <ForgotPassword />;
-    case 'reset-password': return <ResetPassword token={params.get('token')} />;
+    case 'reset-password': return <ResetPassword token={params.get('token')} error={params.get('error')} />;
     case 'report': return <Report params={params} />;
     case 'about': return <About />;
     case 'appearance': return <Appearance />;
