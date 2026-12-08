@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { isIOS } from '../lib/install';
 import { K } from '../lib/keys';
 import { APP_NAME } from '../config';
 import { useStore } from '../store';
@@ -81,7 +82,9 @@ export function NavigateOverlay({ mapApi }: { mapApi: React.MutableRefObject<Map
     if (!dest || origin.kind !== 'gps' || geo.status !== 'idle' || askedLoc.current) return;
     askedLoc.current = true;
     const perm = (navigator as any).permissions?.query?.({ name: 'geolocation' });
-    if (perm) perm.then((r: any) => { if (r.state === 'granted') startGeo(); else setAskLoc(true); }).catch(() => setAskLoc(true));
+    // On iPhone always ask from a tap: Safari can refuse, without a popup, a request no tap started,
+    // even when the site was allowed earlier ("Ask" permissions expire).
+    if (perm && !isIOS()) perm.then((r: any) => { if (r.state === 'granted') startGeo(); else setAskLoc(true); }).catch(() => setAskLoc(true));
     else setAskLoc(true);
   }, [dest?.id, origin.kind, geo.status]);
   useEffect(() => { if (geo.status !== 'idle') setAskLoc(false); }, [geo.status]);

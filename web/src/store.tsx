@@ -175,19 +175,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // ── Geolocation (only when a feature needs it) ──
+  const hadFixRef = useRef(false); const pausedRef = useRef(false);
   const startGeo = useCallback(() => {
     if (!('geolocation' in navigator)) { setGeo({ status: 'unavailable', message: 'This browser does not support location.' }); return; }
     if (watchRef.current !== null) return;
     setGeo(g => (g.status === 'ok' ? g : { status: 'requesting' }));
     watchRef.current = navigator.geolocation.watchPosition(
-      p => setGeo({ status: 'ok', pos: [p.coords.latitude, p.coords.longitude], accuracy: p.coords.accuracy, at: p.timestamp, heading: p.coords.heading ?? null }),
+      p => { hadFixRef.current = true; pausedRef.current = false; setGeo({ status: 'ok', pos: [p.coords.latitude, p.coords.longitude], accuracy: p.coords.accuracy, at: p.timestamp, heading: p.coords.heading ?? null }); },
       err => {
-        if (err.code === err.PERMISSION_DENIED) { setGeo({ status: 'denied', message: err.message, at: Date.now() }); if (watchRef.current !== null) navigator.geolocation.clearWatch(watchRef.current); watchRef.current = null; }
+        if (err.code === err.PERMISSION_DENIED) {
+          if (watchRef.current !== null) navigator.geolocation.clearWatch(watchRef.current); watchRef.current = null;
+          // Already had a position on this page: iPhone stops location for a page left in the background and
+          // can report that as "denied". Treat it as paused and pick it up again when the app is back on screen.
+          if (hadFixRef.current) { pausedRef.current = true; setGeo(g => (g.status === 'ok' ? g : { status: 'unavailable', message: 'Location paused. Tap the locate button to turn it back on.' })); return; }
+          setGeo({ status: 'denied', message: err.message, at: Date.now() });
+        }
         else setGeo(g => (g.status === 'ok' ? g : { status: 'unavailable', message: err.code === err.TIMEOUT ? 'Finding your location is taking long. Move to an open area and try again.' : 'Your location is unavailable right now.' }));
       },
       { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 },
     );
   }, []);
+  useEffect(() => {
+    const onVis = () => { if (document.visibilityState === 'visible' && pausedRef.current && watchRef.current === null) { pausedRef.current = false; startGeo(); } };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [startGeo]);
   const [reaskOpen, setReaskOpen] = useState(false);
   // "Allow location" after a denial may reload the page (Safari on iPhone only re-asks after a reload).
   // Pick up where the person was and ask straight away. See components/LocationAccess.tsx.
