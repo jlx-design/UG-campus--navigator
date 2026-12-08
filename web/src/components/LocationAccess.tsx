@@ -42,12 +42,24 @@ export function useAskLocation() {
   };
   const blockedHard = geo.status === 'denied' && getTries() >= 2;
   // Portal to <body>: the buttons sit inside glass panels, whose backdrop-filter would trap a fixed overlay.
-  const sheet = help ? createPortal(<LocationHelpSheet onClose={() => setHelp(false)} onRetry={() => { setHelp(false); startGeo(); }} />, document.body) : null;
+  const sheet = help ? createPortal(<LocationHelpSheet onClose={() => setHelp(false)} onRetry={startGeo} />, document.body) : null;
   return { ask, sheet, label: blockedHard ? 'How to allow' : 'Allow location' };
 }
 
 function LocationHelpSheet({ onClose, onRetry }: { onClose: () => void; onRetry: () => void }) {
+  const { geo } = useStore();
   const ios = isIOS(); const iosChrome = isIOSNonSafari(); const homeScreen = isStandalone();
+  // "Try again" keeps the sheet open so the person sees what the phone answered.
+  // Before, the sheet closed and a second refusal looked like nothing happening.
+  const [triedAt, setTriedAt] = useState(0);
+  useEffect(() => { if (geo.status === 'ok' && triedAt) onClose(); }, [geo.status]);
+  const retry = () => { setTriedAt(Date.now()); onRetry(); };
+  const waiting = triedAt > 0 && geo.status === 'requesting';
+  const refusedAgain = triedAt > 0 && geo.status === 'denied' && (geo.at ?? 0) >= triedAt;
+  const instant = refusedAgain && (geo.at ?? 0) - triedAt < 1500;
+  const timedOut = triedAt > 0 && geo.status === 'unavailable';
+  let n = 0; const N = () => <span className="n">{++n}</span>;
+  const host = location.host;
   return (
     <div className="modal-back" onClick={onClose}>
       <div className="modal install-sheet" role="dialog" aria-modal="true" aria-labelledby="loc-help" onClick={e => e.stopPropagation()}>
@@ -55,21 +67,29 @@ function LocationHelpSheet({ onClose, onRetry }: { onClose: () => void; onRetry:
         <p className="sub" style={{ margin: '8px 0 4px' }}>Your {ios ? 'iPhone' : 'browser'} is blocking location for this app, so it can’t ask you again. Change it once in Settings:</p>
         {ios ? (
           <ol className="install-steps">
-            <li><span className="n">1</span><span className="t">Open <b>Settings</b> → <b>Privacy &amp; Security</b> → <b>Location Services</b> and make sure it’s <b>on</b>.</span></li>
+            <li><N /><span className="t">Open <b>Settings</b> → <b>Privacy &amp; Security</b> → <b>Location Services</b> and make sure it’s <b>on</b>.</span></li>
             {iosChrome
-              ? <li><span className="n">2</span><span className="t">On the same screen tap <b>Chrome</b> → <b>While Using the App</b>, with <b>Precise Location</b> on.</span></li>
-              : <li><span className="n">2</span><span className="t">On the same screen tap <b>Safari Websites</b> → <b>While Using the App</b>, with <b>Precise Location</b> on.</span></li>}
-            {!iosChrome && <li><span className="n">3</span><span className="t">Go back to <b>Settings</b> → <b>Apps</b> → <b>Safari</b> → <b>Location</b> and choose <b>Ask</b> or <b>Allow</b>.</span></li>}
-            <li><span className="n">{iosChrome ? 3 : 4}</span><span className="t">Come back here and tap <b>Try again</b>, then <b>Allow</b>.{homeScreen && <> If nothing happens, close this app fully (swipe it away) and open it again.</>}</span></li>
+              ? <li><N /><span className="t">On the same screen tap <b>Chrome</b> → <b>While Using the App</b>, with <b>Precise Location</b> on.</span></li>
+              : <li><N /><span className="t">On the same screen tap <b>Safari Websites</b> → <b>While Using the App</b>, with <b>Precise Location</b> on.</span></li>}
+            {!iosChrome && <li><N /><span className="t">Go to <b>Settings</b> → <b>Apps</b> → <b>Safari</b> → <b>Location</b>. Set it to <b>Ask</b>, and if <b>{host}</b> is listed below as <b>Deny</b>, tap <b>Edit</b> and remove it (or set it to <b>Allow</b>).</span></li>}
+            {!iosChrome && !homeScreen && <li><N /><span className="t">Back here in Safari, tap <b>aA</b> in the address bar → <b>Website Settings</b> → <b>Location</b> → <b>Allow</b>.</span></li>}
+            <li><N /><span className="t">Tap <b>Try again</b> below, then <b>Allow</b>.</span></li>
+            {homeScreen && <li><N /><span className="t">Still blocked? An app added to the Home Screen keeps its own setting. Delete its icon, open <b>{host}</b> in Safari, allow location there, then use <b>Share</b> → <b>Add to Home Screen</b> again.</span></li>}
           </ol>
         ) : (
           <ol className="install-steps">
-            <li><span className="n">1</span><span className="t">Tap the icon to the left of the web address (a lock or sliders).</span></li>
-            <li><span className="n">2</span><span className="t">Open <b>Permissions</b> or <b>Site settings</b> and set <b>Location</b> to <b>Allow</b>.</span></li>
-            <li><span className="n">3</span><span className="t">Make sure location (GPS) is on for the device, then tap <b>Try again</b>.</span></li>
+            <li><N /><span className="t">Tap the icon to the left of the web address (a lock or sliders).</span></li>
+            <li><N /><span className="t">Open <b>Permissions</b> or <b>Site settings</b> and set <b>Location</b> to <b>Allow</b>.</span></li>
+            <li><N /><span className="t">Make sure location (GPS) is on for the device, then tap <b>Try again</b>.</span></li>
           </ol>
         )}
-        <button className="btn primary block" onClick={onRetry}><Icon name="locate" />Try again</button>
+        {waiting && <p className="sub" role="status" style={{ margin: '0 0 12px' }}><span className="spinner" /> Asking your {ios ? 'iPhone' : 'browser'}… if a popup appears, choose <b>Allow</b>.</p>}
+        {refusedAgain && <p className="error-text" role="alert" style={{ margin: '0 0 12px' }}>{instant
+          ? <>Still blocked: your {ios ? 'iPhone' : 'browser'} said no straight away without showing a popup, so a setting above is still off.</>
+          : <>Location was refused.</>}
+          {geo.status === 'denied' && geo.message ? <span className="sub" style={{ display: 'block', fontWeight: 400, marginTop: 4 }}>Message from the {ios ? 'iPhone' : 'browser'}: “{geo.message}”</span> : null}</p>}
+        {timedOut && geo.status === 'unavailable' && <p className="error-text" role="alert" style={{ margin: '0 0 12px' }}>Location is allowed now, but the phone couldn’t get a GPS fix. {geo.message}</p>}
+        <button className="btn primary block" onClick={retry} disabled={waiting}><Icon name="locate" />Try again</button>
       </div>
     </div>
   );

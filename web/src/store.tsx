@@ -9,7 +9,7 @@ import type { LatLng } from './lib/geo';
 export type GeoState =
   | { status: 'idle' } | { status: 'requesting' }
   | { status: 'ok'; pos: LatLng; accuracy: number; at: number; heading: number | null }
-  | { status: 'denied' } | { status: 'unavailable'; message: string };
+  | { status: 'denied'; message?: string; at?: number } | { status: 'unavailable'; message: string };
 export type Origin = { kind: 'gps' } | { kind: 'point'; pos: LatLng };
 export interface ShuttlePos { vehicle_id: string; route_id: string | null; lat: number; lng: number; heading: number | null; updated_at: string }
 export interface ShuttleRoute { id: string; name: string; color: string; description: string | null; hours: string | null }
@@ -181,7 +181,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     watchRef.current = navigator.geolocation.watchPosition(
       p => setGeo({ status: 'ok', pos: [p.coords.latitude, p.coords.longitude], accuracy: p.coords.accuracy, at: p.timestamp, heading: p.coords.heading ?? null }),
       err => {
-        if (err.code === err.PERMISSION_DENIED) { setGeo({ status: 'denied' }); if (watchRef.current !== null) navigator.geolocation.clearWatch(watchRef.current); watchRef.current = null; }
+        if (err.code === err.PERMISSION_DENIED) { setGeo({ status: 'denied', message: err.message, at: Date.now() }); if (watchRef.current !== null) navigator.geolocation.clearWatch(watchRef.current); watchRef.current = null; }
         else setGeo(g => (g.status === 'ok' ? g : { status: 'unavailable', message: err.code === err.TIMEOUT ? 'Finding your location is taking long. Move to an open area and try again.' : 'Your location is unavailable right now.' }));
       },
       { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 },
