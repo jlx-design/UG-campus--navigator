@@ -4,6 +4,7 @@ import { MapView, type MapApi } from './components/MapView';
 import { Icon } from './components/Icon';
 import { ExploreOverlay } from './screens/Explore';
 import { NavigateOverlay } from './screens/Navigate';
+import { LocationReask } from './components/LocationAccess';
 import { db } from './lib/api';
 import { track } from './lib/track';
 import { K } from './lib/keys';
@@ -119,6 +120,7 @@ function Shell() {
       {!isMap && top !== 'assistant' && top !== 'welcome' && top !== 'admin' && !['login', 'register', 'forgot-password', 'reset-password'].includes(top) && (
         <a href="#/assistant" className="ai-fab" aria-label="Ask Campus AI"><Icon name="askAi" /></a>
       )}
+      <LocationReask />
       {toastMsg && <div key={toastMsg.id} className={`toast glass ${toastMsg.kind}`} role="status">{toastMsg.msg}</div>}
     </div>
   );

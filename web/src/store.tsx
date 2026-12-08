@@ -21,6 +21,7 @@ interface Store {
   selectedId: string | null; select: (id: string | null) => void;
   roomFocus: RoomHit | null; setRoomFocus: (r: RoomHit | null) => void;
   geo: GeoState; startGeo: () => void; stopGeo: () => void;
+  reaskOpen: boolean; setReaskOpen: (v: boolean) => void;
   route: RouteResult | null; setRoute: (r: RouteResult | null) => void;
   destId: string | null; setDestId: (id: string | null) => void;
   origin: Origin; setOrigin: (o: Origin) => void;
@@ -187,6 +188,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 },
     );
   }, []);
+  const [reaskOpen, setReaskOpen] = useState(false);
   // "Allow location" after a denial may reload the page (Safari on iPhone only re-asks after a reload).
   // Pick up where the person was and ask straight away. See components/LocationAccess.tsx.
   useEffect(() => {
@@ -194,15 +196,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     try { saved = sessionStorage.getItem(K('geo.reask')); sessionStorage.removeItem(K('geo.reask')); } catch { /* ignore */ }
     if (saved === null) return;
     try { const d = JSON.parse(saved); if (typeof d?.dest === 'string') setDestId(d.dest); } catch { /* ignore */ }
-    startGeo();
-  }, [startGeo]);
+    // Don't ask here: Safari on iPhone may refuse, without a popup, a request that no tap started.
+    // components/LocationAccess.tsx shows a button instead, so the request comes from a tap.
+    setReaskOpen(true);
+  }, []);
   const stopGeo = useCallback(() => { if (watchRef.current !== null) navigator.geolocation.clearWatch(watchRef.current); watchRef.current = null; }, []);
 
   const goDirections = useCallback((id: string) => { setRoute(null); setNavigating(false); setDestId(id); select(id); location.hash = '#/navigate'; }, []);
 
   const value: Store = {
     user, role, authReady, locations, categories, locState, locError, reloadLocations, byId,
-    selectedId, select, roomFocus, setRoomFocus, geo, startGeo, stopGeo, route, setRoute, destId, setDestId, origin, setOrigin,
+    selectedId, select, roomFocus, setRoomFocus, geo, startGeo, stopGeo, reaskOpen, setReaskOpen, route, setRoute, destId, setDestId, origin, setOrigin,
     pickingOrigin, setPickingOrigin, navigating, setNavigating, saved, toggleSaved,
     shuttles, shuttleRoutes, showShuttles, setShowShuttles, toast, toastMsg, prefs, setPrefs, goDirections, pin, setPin,
   };
