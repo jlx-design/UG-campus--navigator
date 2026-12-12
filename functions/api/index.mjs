@@ -6,6 +6,7 @@ import MIGRATIONS from './migrations.json' with { type: 'json' };
 //   POST /route                  → pedestrian route via OpenRouteService (foot-walking)
 //   POST /assistant              → AI assistant grounded on the app's verified records
 //   POST /admin/import-osm       → admin-only: import named campus features from OpenStreetMap
+//   GET|POST /tracker            → live position from a shuttle's GPS tracker (OsmAnd / Traccar Client protocol)
 // Secrets live only in this function's environment.
 
 const env = process.env;
@@ -548,6 +549,54 @@ async function health(req) {
   });
 }
 
+// ───────────── Shuttle GPS trackers (one device per vehicle, like a bike-share fleet) ─────────────
+// Accepts the OsmAnd protocol (GET/POST /tracker?id=…&lat=…&lon=…&timestamp=…&speed=<knots>&bearing=…&accuracy=…&batt=…)
+// used by the Traccar Client app, many HTTP GPS trackers and Traccar server forwarding, plus Traccar Client's JSON body
+// ({ device_id, location: { timestamp, coords: { latitude, longitude, speed, heading, accuracy }, battery: { level } } }).
+// The device id is a long random secret generated in Admin → Shuttles; only its SHA-256 hash is stored.
+const MARGIN = 0.05; // ≈5 km around the campus service area, for shuttles that leave campus briefly
+const nearArea = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng) &&
+  lat >= AREA.minLat - MARGIN && lat <= AREA.maxLat + MARGIN && lng >= AREA.minLng - MARGIN && lng <= AREA.maxLng + MARGIN;
+const num = v => (v === undefined || v === null || v === '' ? null : Number(v));
+function parseTime(v) {
+  if (v === undefined || v === null || v === '') return null;
+  const n = Number(v);
+  const d = Number.isFinite(n) ? new Date(n > 1e12 ? n : n * 1000) : new Date(String(v));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+async function tracker(req) {
+  const url = new URL(req.url); const q = url.searchParams;
+  let fix = { id: q.get('id') || q.get('deviceid'), lat: num(q.get('lat')), lng: num(q.get('lon') ?? q.get('lng')),
+    speed: q.has('speed') ? num(q.get('speed')) * 0.514444 : null, // OsmAnd speed is in knots
+    heading: num(q.get('bearing') ?? q.get('heading')), accuracy: num(q.get('accuracy')),
+    at: parseTime(q.get('timestamp')), battery: num(q.get('batt')) };
+  if (req.method === 'POST' && !Number.isFinite(fix.lat)) {
+    const text = (await req.text()).slice(0, 8192);
+    let b = null; try { b = JSON.parse(text); } catch { b = Object.fromEntries(new URLSearchParams(text)); }
+    if (b?.location?.coords) {
+      const c = b.location.coords; const lvl = num(b.location.battery?.level);
+      fix = { id: b.device_id || fix.id, lat: num(c.latitude), lng: num(c.longitude),
+        speed: num(c.speed) !== null && c.speed >= 0 ? num(c.speed) : null, heading: num(c.heading) !== null && c.heading >= 0 ? num(c.heading) : null,
+        accuracy: num(c.accuracy), at: parseTime(b.location.timestamp), battery: lvl === null ? null : lvl <= 1 ? lvl * 100 : lvl };
+    } else if (b) {
+      fix = { id: b.id || fix.id, lat: num(b.lat), lng: num(b.lon ?? b.lng), speed: b.speed !== undefined ? num(b.speed) * 0.514444 : null,
+        heading: num(b.bearing ?? b.heading), accuracy: num(b.accuracy), at: parseTime(b.timestamp), battery: num(b.batt) };
+    }
+  }
+  const plain = (status, text) => new Response(text, { status, headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' } });
+  if (!fix.id || !/^[A-Za-z0-9_-]{20,128}$/.test(fix.id)) return plain(400, 'missing or invalid device id');
+  // Positions outside the campus area, and out-of-range values, are acknowledged but not stored,
+  // so a tracker's offline queue never gets stuck on them.
+  if (!nearArea(fix.lat, fix.lng)) return plain(200, 'ignored: outside campus area');
+  const clamp = (v, lo, hi) => (v === null || !Number.isFinite(v) || v < lo || v > hi ? null : v);
+  const hash = crypto.createHash('sha256').update(fix.id).digest('hex');
+  if (!(await rateLimit(`trk:${hash.slice(0, 16)}`, 3600))) return plain(429, 'too many updates');
+  const [row] = await sql(`select public.report_tracker_position($1, $2, $3, $4, $5, $6, $7, $8) as r`, [hash, fix.lat, fix.lng,
+    clamp(fix.heading, 0, 360), clamp(fix.speed, 0, 60), clamp(fix.accuracy, 0, 5000), fix.at ? fix.at.toISOString() : null, clamp(fix.battery, 0, 100)]);
+  if (row?.r === 'unknown') return plain(403, 'unknown device id: link it to a vehicle in Admin → Shuttles');
+  return plain(200, row?.r === 'throttled' ? 'ok (throttled)' : 'ok');
+}
+
 // ───────────── One-time database setup for a new campus deployment ─────────────
 // Enabled only while MIGRATE_KEY is set. Each migration file runs as one transaction and is recorded, so re-runs are no-ops.
 async function sqlBatch(queries) {
@@ -689,6 +738,7 @@ export default {
       if (req.method === 'POST' && path === '/route') return await route(req);
       if (req.method === 'POST' && path === '/assistant') return await assistant(req);
       if (req.method === 'POST' && path === '/admin/import-osm') return await importOsm(req);
+      if ((req.method === 'POST' || req.method === 'GET') && path === '/tracker') return await tracker(req);
       if ((req.method === 'POST' || req.method === 'GET') && path === '/cron/reminders') return await cronReminders(req);
       if (req.method === 'POST' && path === '/push/test') return await pushTest(req);
       if (req.method === 'GET' && path === '/admin/migrate') return await migrate(req);

@@ -1,4 +1,5 @@
 import { InstallBanner } from '../components/Install';
+import { ShuttleSheet } from '../components/ShuttleSheet';
 import { PlaceExtras } from '../components/PlaceExtras';
 import React, { useState } from 'react';
 import { useStore } from '../store';
@@ -48,7 +49,8 @@ function LayersPanel({ mapApi, onClose }: { mapApi: React.MutableRefObject<MapAp
 }
 
 export function ExploreOverlay({ mapApi, filter, setFilter }: { mapApi: React.MutableRefObject<MapApi | null>; filter: string | null; setFilter: (f: string | null) => void }) {
-  const { categories, locations, locState, locError, reloadLocations, selectedId, select, byId, geo, startGeo, saved, toggleSaved, goDirections, setPin, role, toast } = useStore();
+  const { categories, locations, locState, locError, reloadLocations, selectedId, select, byId, geo, startGeo, saved, toggleSaved, goDirections, setPin, role, toast, shuttles, showShuttles, trackedBus } = useStore();
+  const liveBuses = shuttles.filter(p => Date.now() - new Date(p.recorded_at || p.updated_at).getTime() < 45000).length;
   const [importing, setImporting] = useState(false);
   const [hintClosed, setHintClosed] = useState(() => { try { return !!localStorage.getItem(K('hint.empty')); } catch { return false; } });
   const [geoClosed, setGeoClosed] = useState(false);
@@ -87,6 +89,7 @@ export function ExploreOverlay({ mapApi, filter, setFilter }: { mapApi: React.Mu
             ))}
           </div>
         )}
+        {showShuttles && liveBuses > 0 && !trackedBus && !sel && <a className="map-live-chip glass" href="#/shuttles"><span className="pulse" /><Icon name="bus" />{liveBuses} {liveBuses === 1 ? 'shuttle' : 'shuttles'} live</a>}
         {locState === 'error' && <MapNote kind="error" text={`Couldn't load campus places. ${locError || ''}`} action={<button className="note-btn" onClick={reloadLocations}>Retry</button>} />}
         {locState === 'ready' && locations.length === 0 && !hintClosed && <MapNote icon="pin" text="No places listed yet. Press and hold the map to get directions to any spot."
           action={(role === 'editor' || role === 'admin') ? <button className="note-btn" disabled={importing} onClick={runImport}>{importing ? <span className="spinner" /> : 'Import buildings'}</button> : undefined}
@@ -110,6 +113,8 @@ export function ExploreOverlay({ mapApi, filter, setFilter }: { mapApi: React.Mu
       <InstallBanner />
       <a className="ask-pill glass" href="#/assistant"><Icon name="askAi" />{'Ask Campus AI'}</a>
       {layers && <LayersPanel mapApi={mapApi} onClose={() => setLayers(false)} />}
+
+      {!sel && !layers && <ShuttleSheet mapApi={mapApi} />}
 
       {sel && sel.id === 'pin' && !layers && (
         <section className="sheet glass" aria-label="Dropped pin">

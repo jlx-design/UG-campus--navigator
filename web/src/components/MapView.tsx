@@ -4,6 +4,7 @@ import { useStore } from '../store';
 import { resolvedMapStyle } from '../theme';
 import { iconSvgString } from './Icon';
 import type { LatLng } from '../lib/geo';
+import { STALE_SEC, ageSec, vehicleLabel } from '../lib/shuttle';
 
 declare const maplibregl: any; // MapLibre GL JS, loaded from CDN in index.html
 
@@ -18,6 +19,8 @@ export interface MapApi {
   /** Someone else's shared live position ("Walk with me") and where they're heading. */
   setFollow: (who: { lat: number; lng: number; heading: number | null; name: string } | null, dest: { lat: number; lng: number } | null) => void;
   toggle3d: () => boolean; resetNorth: () => void; bearing: () => number; pitch: () => number;
+  /** Keep the tracked shuttle centred again after the rider moved the map. */
+  followBus: () => void;
 }
 
 const CAT_COLORS: Record<string, string> = {
@@ -43,7 +46,8 @@ function circle([lat, lng]: LatLng, r: number) {
 
 export function MapView({ visible, apiRef, filter }: { visible: boolean; apiRef: React.MutableRefObject<MapApi | null>; filter: string | null }) {
   const s = useStore();
-  const { locations, selectedId, select, geo, route, navigating, pickingOrigin, setPickingOrigin, origin, setOrigin, destId, byId, prefs, shuttles, shuttleRoutes, showShuttles } = s;
+  const { locations, selectedId, select, geo, route, navigating, pickingOrigin, setPickingOrigin, origin, setOrigin, destId, byId, prefs, shuttles, shuttleRoutes, showShuttles, shuttleStops, shuttleTrail, trackedBus, setTrackedBus } = s;
+  const followBusRef = useRef(true);
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<any>(null);
   const markers = useRef<{ sel?: any; me?: any; origin?: any; friend?: any; friendDest?: any; shuttles: Map<string, any> }>({ shuttles: new Map() });
@@ -63,8 +67,8 @@ export function MapView({ visible, apiRef, filter }: { visible: boolean; apiRef:
     dirBounds.current = [[q(lngs, 0.02), q(lats, 0.02)], [q(lngs, 0.98), q(lats, 0.98)]]; // trim outliers
     if ((CAMPUS as any).centerApproximate && !fittedOnce.current && map.current) { fittedOnce.current = true; map.current.fitBounds(dirBounds.current, { padding: 40, maxZoom: 17, duration: 0 }); }
   }, [locations, ready]);
-  const latest = useRef({ pickingOrigin, select, setOrigin, setPickingOrigin, setPin: s.setPin, navigating });
-  latest.current = { pickingOrigin, select, setOrigin, setPickingOrigin, setPin: s.setPin, navigating };
+  const latest = useRef({ pickingOrigin, select, setOrigin, setPickingOrigin, setPin: s.setPin, navigating, setTrackedBus, shuttles });
+  latest.current = { pickingOrigin, select, setOrigin, setPickingOrigin, setPin: s.setPin, navigating, setTrackedBus, shuttles };
 
   // ── Create once ──
   useEffect(() => {
@@ -96,6 +100,9 @@ export function MapView({ visible, apiRef, filter }: { visible: boolean; apiRef:
     const userMove = { cb: null as null | (() => void) };
     const manual = (e: any) => { if (e?.originalEvent) userMove.cb?.(); };
     m.on('dragstart', manual); m.on('rotatestart', manual); m.on('pitchstart', manual); m.on('zoomstart', manual);
+    m.on('dragstart', (e: any) => { if (e?.originalEvent) followBusRef.current = false; });
+    // Bus heading arrows point at true north on the map, so they turn when the map rotates.
+    m.on('rotate', () => { for (const mk of markers.current.shuttles.values()) mk.__setHeading?.(); });
     map.current = m;
     apiRef.current = {
       navCamera: (p, b, o = {}) => {
@@ -123,6 +130,7 @@ export function MapView({ visible, apiRef, filter }: { visible: boolean; apiRef:
       toggle3d: () => { const on = m.getPitch() < 10; m.easeTo({ pitch: on ? 55 : 0, duration: 600 }); return on; },
       resetNorth: () => m.easeTo({ bearing: 0, pitch: 0, duration: 500 }),
       bearing: () => m.getBearing(), pitch: () => m.getPitch(),
+      followBus: () => { followBusRef.current = true; const mk = [...markers.current.shuttles.entries()].find(([id]) => id === trackedRef.current)?.[1]; if (mk) m.easeTo({ center: mk.__target, zoom: Math.max(m.getZoom(), 16.5), duration: prefs.reduceMotion ? 0 : 700 }); },
     };
     return () => { m.remove(); map.current = null; };
   }, []);
@@ -152,6 +160,15 @@ export function MapView({ visible, apiRef, filter }: { visible: boolean; apiRef:
     if (!m.getLayer('ug-route')) m.addLayer({ id: 'ug-route', type: 'line', source: 'ug-route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 14, 4, 19, 10] } });
     if (!m.getLayer('ug-route-done')) m.addLayer({ id: 'ug-route-done', type: 'line', source: 'ug-route-done', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': dark ? '#5b6475' : '#9aa3b2', 'line-width': ['interpolate', ['linear'], ['zoom'], 14, 4, 19, 10] } });
     if (!m.getLayer('ug-route-arrows')) m.addLayer({ id: 'ug-route-arrows', type: 'symbol', source: 'ug-route', minzoom: 16, layout: { 'symbol-placement': 'line', 'symbol-spacing': 60, 'text-field': '›', 'text-font': FONT, 'text-size': 22, 'text-keep-upright': false, 'text-allow-overlap': true, 'text-offset': [0, -0.12] }, paint: { 'text-color': '#ffffff', 'text-opacity': 0.9 } });
+    add('ug-shuttle-trail', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    add('ug-shuttle-stops', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    if (!m.getLayer('ug-shuttle-trail')) m.addLayer({ id: 'ug-shuttle-trail', type: 'line', source: 'ug-shuttle-trail', layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 14, 2.5, 19, 7], 'line-opacity': 0.55, 'line-dasharray': [1.2, 1.6] } });
+    if (!m.getLayer('ug-shuttle-stops')) m.addLayer({ id: 'ug-shuttle-stops', type: 'circle', source: 'ug-shuttle-stops', minzoom: 13.5,
+      paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 14, 3.5, 18, 7], 'circle-color': dark ? '#0b1220' : '#ffffff', 'circle-stroke-color': ['get', 'color'], 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 14, 2, 18, 3.5] } });
+    if (!m.getLayer('ug-shuttle-stops-label')) m.addLayer({ id: 'ug-shuttle-stops-label', type: 'symbol', source: 'ug-shuttle-stops', minzoom: 15.8, layout: {
+      'text-field': ['get', 'name'], 'text-font': FONT, 'text-size': 11, 'text-offset': [0, 1], 'text-anchor': 'top', 'text-max-width': 8, 'text-optional': true },
+      paint: { 'text-color': ['get', 'color'], 'text-halo-color': dark ? '#0b1220' : '#ffffff', 'text-halo-width': 1.4 } });
     if (!m.getLayer('ug-places')) m.addLayer({ id: 'ug-places', type: 'circle', source: 'ug-places', paint: {
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 3, 16, 6, 19, 10], 'circle-color': ['get', 'color'],
       'circle-stroke-color': dark ? '#0b1220' : '#ffffff', 'circle-stroke-width': 2, 'circle-opacity': ['case', ['get', 'verified'], 1, 0.85] } });
@@ -209,21 +226,68 @@ export function MapView({ visible, apiRef, filter }: { visible: boolean; apiRef:
     if (origin.kind === 'point') { const d = document.createElement('div'); d.className = 'origin-dot'; markers.current.origin = new maplibregl.Marker({ element: d }).setLngLat([origin.pos[1], origin.pos[0]]).addTo(m); }
   }, [origin]);
 
-  // ── Live shuttles ──
+  // ── Live shuttles: real reported positions only. Markers glide between fixes, point the way the bus is heading,
+  //    and fade when the vehicle stops reporting. Tapping one tracks it. ──
+  const trackedRef = useRef<string | null>(null);
+  useEffect(() => { trackedRef.current = trackedBus; followBusRef.current = true; }, [trackedBus]);
+  const routeColor = (id: string | null) => shuttleRoutes.find(r => r.id === id)?.color || '#0ea5e9';
   useEffect(() => {
     const m = map.current; if (!m) return;
-    const live = markers.current.shuttles; const seen = new Set<string>();
+    const live = markers.current.shuttles; const seen = new Set<string>(); const now = Date.now();
     if (showShuttles) for (const p of shuttles) {
       seen.add(p.vehicle_id);
-      const color = shuttleRoutes.find(r => r.id === p.route_id)?.color || '#0ea5e9';
       let mk = live.get(p.vehicle_id);
-      if (!mk) { const d = document.createElement('div'); d.className = 'bus'; d.innerHTML = iconSvgString('bus'); mk = new maplibregl.Marker({ element: d }).setLngLat([p.lng, p.lat]).addTo(m); live.set(p.vehicle_id, mk); }
-      mk.getElement().style.setProperty('--bus', color);
-      mk.getElement().title = shuttleRoutes.find(r => r.id === p.route_id)?.name || 'Shuttle';
-      mk.setLngLat([p.lng, p.lat]);
+      if (!mk) {
+        const d = document.createElement('button'); d.type = 'button'; d.className = 'bus';
+        d.innerHTML = `<i class="bus-dir"></i><span class="bus-body">${iconSvgString('bus')}</span><span class="bus-tag"></span>`;
+        d.addEventListener('click', ev => { ev.stopPropagation(); latest.current.select(null); latest.current.setTrackedBus(p.vehicle_id); });
+        mk = new maplibregl.Marker({ element: d }).setLngLat([p.lng, p.lat]).addTo(m);
+        mk.__target = [p.lng, p.lat]; mk.__heading = null;
+        mk.__setHeading = () => { const h = mk.__heading; const el2 = mk.getElement(); el2.classList.toggle('has-dir', h !== null); if (h !== null) el2.style.setProperty('--hd', `${h - m.getBearing()}deg`); };
+        live.set(p.vehicle_id, mk);
+      }
+      const el2 = mk.getElement() as HTMLElement;
+      const label = vehicleLabel(p); const routeName = shuttleRoutes.find(r => r.id === p.route_id)?.name;
+      el2.style.setProperty('--bus', routeColor(p.route_id));
+      el2.querySelector('.bus-tag')!.textContent = label;
+      el2.setAttribute('aria-label', `${label}${routeName ? `, ${routeName}` : ''}. Tap to track.`);
+      el2.classList.toggle('stale', ageSec(p, now) > STALE_SEC);
+      el2.classList.toggle('tracked', trackedBus === p.vehicle_id);
+      mk.__heading = p.heading !== null && p.heading !== undefined && (p.speed_mps ?? 1) >= 1 ? p.heading : mk.__heading;
+      mk.__setHeading();
+      // Glide from where the marker is to the new fix (skipped with reduced motion or after a long gap).
+      const from = mk.getLngLat(); const to: [number, number] = [p.lng, p.lat]; mk.__target = to;
+      cancelAnimationFrame(mk.__raf);
+      const jump = Math.hypot(to[0] - from.lng, to[1] - from.lat) > 0.01;
+      if (prefs.reduceMotion || jump || document.visibilityState !== 'visible') mk.setLngLat(to);
+      else {
+        const t0 = performance.now(); const dur = 1800;
+        const step = (t: number) => { const k = Math.min(1, (t - t0) / dur); const e = k * (2 - k);
+          mk.setLngLat([from.lng + (to[0] - from.lng) * e, from.lat + (to[1] - from.lat) * e]); if (k < 1) mk.__raf = requestAnimationFrame(step); };
+        mk.__raf = requestAnimationFrame(step);
+      }
+      if (trackedBus === p.vehicle_id && followBusRef.current && !navigating)
+        m.easeTo({ center: to, zoom: Math.max(m.getZoom(), 16.5), duration: prefs.reduceMotion ? 0 : 1200 });
     }
-    for (const [id, mk] of live) if (!seen.has(id)) { mk.remove(); live.delete(id); }
-  }, [shuttles, showShuttles, shuttleRoutes]);
+    for (const [id, mk] of live) if (!seen.has(id)) { cancelAnimationFrame(mk.__raf); mk.remove(); live.delete(id); }
+  }, [shuttles, showShuttles, shuttleRoutes, trackedBus]);
+
+  // ── Shuttle stops and the last few minutes of each bus's real GPS trail ──
+  useEffect(() => {
+    const m = map.current; if (!m) return;
+    const stopsSrc = m.getSource('ug-shuttle-stops'); const trailSrc = m.getSource('ug-shuttle-trail'); if (!stopsSrc || !trailSrc) return;
+    const active = new Set(shuttleRoutes.map(r => r.id));
+    stopsSrc.setData({ type: 'FeatureCollection', features: showShuttles ? shuttleStops.filter(st => active.has(st.route_id)).map(st => ({ type: 'Feature',
+      geometry: { type: 'Point', coordinates: [st.lng, st.lat] }, properties: { name: st.name, color: routeColor(st.route_id) } })) : [] });
+    const byBus = new Map<string, number[][]>();
+    for (const t of shuttleTrail) { const a = byBus.get(t.vehicle_id) || []; a.push([t.lng, t.lat]); byBus.set(t.vehicle_id, a); }
+    const feats: any[] = [];
+    if (showShuttles) for (const [id, coords] of byBus) {
+      const p = shuttles.find(x => x.vehicle_id === id); if (!p || coords.length < 2) continue;
+      feats.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: { color: routeColor(p.route_id) } });
+    }
+    trailSrc.setData({ type: 'FeatureCollection', features: feats });
+  }, [shuttleStops, shuttleTrail, shuttles, shuttleRoutes, showShuttles, ready]);
 
   return (
     <div className="map-wrap" style={{ display: visible ? undefined : 'none' }} aria-hidden={!visible}>

@@ -11,8 +11,8 @@ export type GeoState =
   | { status: 'ok'; pos: LatLng; accuracy: number; at: number; heading: number | null }
   | { status: 'denied'; message?: string; at?: number } | { status: 'unavailable'; message: string };
 export type Origin = { kind: 'gps' } | { kind: 'point'; pos: LatLng };
-export interface ShuttlePos { vehicle_id: string; route_id: string | null; lat: number; lng: number; heading: number | null; updated_at: string }
-export interface ShuttleRoute { id: string; name: string; color: string; description: string | null; hours: string | null }
+import type { ShuttlePos, ShuttleRoute, ShuttleStop, TrailPoint } from './lib/shuttle';
+export type { ShuttlePos, ShuttleRoute } from './lib/shuttle';
 
 interface Store {
   user: SessionUser | null; role: Role; authReady: boolean;
@@ -29,6 +29,9 @@ interface Store {
   navigating: boolean; setNavigating: (b: boolean) => void;
   saved: Set<string>; toggleSaved: (id: string) => Promise<void>;
   shuttles: ShuttlePos[]; shuttleRoutes: ShuttleRoute[]; showShuttles: boolean; setShowShuttles: (b: boolean) => void;
+  shuttleStops: ShuttleStop[]; shuttleTrail: TrailPoint[]; shuttlesAt: number | null; shuttlesErr: boolean;
+  /** The bus the rider tapped or chose to track; the map keeps it in view until they move the map. */
+  trackedBus: string | null; setTrackedBus: (id: string | null) => void;
   toast: (msg: string, kind?: 'ok' | 'error') => void; toastMsg: { msg: string; kind: string; id: number } | null;
   prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void;
   goDirections: (id: string) => void;
@@ -65,6 +68,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [shuttles, setShuttles] = useState<ShuttlePos[]>([]);
   const [shuttleRoutes, setShuttleRoutes] = useState<ShuttleRoute[]>([]);
   const [showShuttles, setShowShuttles] = useState(true);
+  const [shuttleStops, setShuttleStops] = useState<ShuttleStop[]>([]);
+  const [shuttleTrail, setShuttleTrail] = useState<TrailPoint[]>([]);
+  const [shuttlesAt, setShuttlesAt] = useState<number | null>(null);
+  const [shuttlesErr, setShuttlesErr] = useState(false);
+  const [trackedBus, setTrackedBus] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<{ msg: string; kind: string; id: number } | null>(null);
   const toastTimer = useRef<number>();
   const [prefs, setPrefsState] = useState<Prefs>(loadPrefs);
@@ -160,18 +168,28 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return m;
   }, [locations, pin]);
 
-  // ── Live shuttles: poll every 10 s while the page is visible ──
+  // ── Live shuttles: poll every 5 s while the page is visible (positions come from in-vehicle trackers or drivers' phones) ──
   useEffect(() => {
     db<ShuttleRoute[]>('shuttle_routes', 'select=id,name,color,description,hours&is_active=eq.true&order=name.asc').then(setShuttleRoutes).catch(() => {});
-    let t: number | undefined; let stop = false;
+    db<ShuttleStop[]>('shuttle_stops', 'select=id,route_id,seq,name,lat,lng&order=route_id.asc,seq.asc').then(setShuttleStops).catch(() => {});
+    let t: number | undefined; let stop = false; let busy = false;
     const poll = async () => {
+      if (busy) return; busy = true; window.clearTimeout(t);
       if (document.visibilityState === 'visible') {
-        try { const rows = await db<ShuttlePos[]>('shuttle_positions', 'select=vehicle_id,route_id,lat,lng,heading,updated_at'); if (!stop) setShuttles(rows); } catch { /* keep last */ }
+        try {
+          const rows = await db<ShuttlePos[]>('shuttle_positions', 'select=vehicle_id,route_id,lat,lng,heading,speed_mps,accuracy_m,updated_at,recorded_at,source,battery,shuttle_vehicles(label)');
+          if (stop) { busy = false; return; }
+          setShuttles(rows); setShuttlesAt(Date.now()); setShuttlesErr(false);
+          setShuttleTrail(rows.length ? await db<TrailPoint[]>('shuttle_trail', 'select=vehicle_id,lat,lng,at&order=at.asc').catch(() => []) : []);
+        } catch { if (!stop) setShuttlesErr(true); /* keep the last positions; the UI shows their age */ }
       }
-      if (!stop) t = window.setTimeout(poll, 10000);
+      busy = false;
+      if (!stop) t = window.setTimeout(poll, 5000);
     };
     poll();
-    return () => { stop = true; window.clearTimeout(t); };
+    const vis = () => { if (document.visibilityState === 'visible') poll(); };
+    document.addEventListener('visibilitychange', vis);
+    return () => { stop = true; window.clearTimeout(t); document.removeEventListener('visibilitychange', vis); };
   }, []);
 
   // ── Geolocation (only when a feature needs it) ──
@@ -220,7 +238,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     user, role, authReady, locations, categories, locState, locError, reloadLocations, byId,
     selectedId, select, roomFocus, setRoomFocus, geo, startGeo, stopGeo, reaskOpen, setReaskOpen, route, setRoute, destId, setDestId, origin, setOrigin,
     pickingOrigin, setPickingOrigin, navigating, setNavigating, saved, toggleSaved,
-    shuttles, shuttleRoutes, showShuttles, setShowShuttles, toast, toastMsg, prefs, setPrefs, goDirections, pin, setPin,
+    shuttles, shuttleRoutes, showShuttles, setShowShuttles, shuttleStops, shuttleTrail, shuttlesAt, shuttlesErr, trackedBus, setTrackedBus, toast, toastMsg, prefs, setPrefs, goDirections, pin, setPin,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

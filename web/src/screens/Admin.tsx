@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { APP_NAME, CAMPUS } from '../config';
+import { APP_NAME, CAMPUS, CONFIG } from '../config';
 import { useStore } from '../store';
 import { db, importOsm, rpc } from '../lib/api';
 import { SearchBox } from '../components/SearchBox';
@@ -443,7 +443,8 @@ function EmergencyAdmin() {
 function ShuttlesAdmin() {
   const { toast, geo, startGeo } = useStore();
   const routes = useRows<any>('shuttle_routes', 'select=*&order=name.asc');
-  const vehicles = useRows<any>('shuttle_vehicles', 'select=*&order=label.asc');
+  const vehicles = useRows<any>('shuttle_vehicles', 'select=id,label,route_id,is_active,tracker_added_at,tracker_note&order=label.asc');
+  const [linkFor, setLinkFor] = useState<any | null>(null);
   const stops = useRows<any>('shuttle_stops', 'select=*&order=route_id.asc,seq.asc');
   const [r, setR] = useState<any | null>(null); const [v, setV] = useState<any | null>(null); const [st, setSt] = useState<any | null>(null);
   const saveRoute = async () => { const body = { name: r.name?.trim(), color: r.color || '#0ea5e9', description: blank(r.description || ''), hours: blank(r.hours || ''), source_label: blank(r.source_label || ''), source_url: blank(r.source_url || ''), is_active: r.is_active ?? true };
@@ -458,7 +459,7 @@ function ShuttlesAdmin() {
   const del = async (table: string, id: string, reload: () => void) => { if (!confirm('Delete this item?')) return; try { await db(table, `id=eq.${id}`, { method: 'DELETE', prefer: 'return=minimal' }); reload(); } catch (e: any) { toast(e.message, 'error'); } };
   return (
     <>
-      <p className="hint">Enter routes and stops only as confirmed with the {CAMPUS.short} transport office. Drivers are granted the <b>driver</b> role in the Team tab, then share their live position from Shuttles → Driver mode.</p>
+      <p className="hint">Enter routes and stops only as confirmed with the {CAMPUS.short} transport office. Each bus reports its own position in one of two ways: a <b>GPS tracker</b> linked below (a tracker device, or the free Traccar Client app on a phone that stays in the bus — keeps working with the screen off), or a driver with the <b>driver</b> role sharing from Shuttles → Driver mode (screen must stay on).</p>
       <div className="section-title row">Routes<span className="spacer" /><button className="btn small" onClick={() => setR({ color: '#0ea5e9', is_active: true })}><Icon name="plus" />Route</button></div>
       {r && <div className="card"><Input label="Route name" value={r.name || ''} onChange={e => setR({ ...r, name: e.target.value })} /><div className="row wrap"><div className="field"><label>Colour</label><input className="input" type="color" value={r.color || '#0ea5e9'} onChange={e => setR({ ...r, color: e.target.value })} /></div><Input label="Hours (verified)" value={r.hours || ''} onChange={e => setR({ ...r, hours: e.target.value })} /></div>
         <Text label="Description" value={r.description || ''} onChange={e => setR({ ...r, description: e.target.value })} /><div className="row wrap"><Input label="Source label" value={r.source_label || ''} onChange={e => setR({ ...r, source_label: e.target.value })} /><Input label="Source URL" value={r.source_url || ''} onChange={e => setR({ ...r, source_url: e.target.value })} /></div>
@@ -479,8 +480,71 @@ function ShuttlesAdmin() {
       {v && <div className="card"><Input label="Label (e.g. fleet no.)" value={v.label || ''} onChange={e => setV({ ...v, label: e.target.value })} /><div className="field"><label>Route</label><select className="input" value={v.route_id || ''} onChange={e => setV({ ...v, route_id: e.target.value })}><option value="">None</option>{routes.rows?.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
         <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={v.is_active ?? true} onChange={e => setV({ ...v, is_active: e.target.checked })} />Active</label>
         <div className="row"><button className="btn primary" onClick={saveVehicle}>Save</button><button className="btn ghost" onClick={() => setV(null)}>Cancel</button></div></div>}
-      <div className="list">{vehicles.rows?.map(x => <div key={x.id} className="card row"><Icon name="bus" style={{ width: 18 }} /><b style={{ flex: 1 }}>{x.label}</b><span className="sub">{routes.rows?.find(r2 => r2.id === x.route_id)?.name || 'no route'}</span><button className="btn small" onClick={() => setV(x)}><Icon name="edit" /></button><button className="btn small" onClick={() => del('shuttle_vehicles', x.id, vehicles.load)}><Icon name="trash" /></button></div>)}</div>
+      {linkFor && <TrackerSetup vehicle={linkFor} onDone={() => { setLinkFor(null); vehicles.load(); }} />}
+      <div className="list">{vehicles.rows?.map(x => <div key={x.id} className="card">
+        <div className="row"><Icon name="bus" style={{ width: 18 }} /><b style={{ flex: 1 }}>{x.label}</b><span className="sub">{routes.rows?.find(r2 => r2.id === x.route_id)?.name || 'no route'}</span><button className="btn small" onClick={() => setV(x)} aria-label={`Edit ${x.label}`}><Icon name="edit" /></button><button className="btn small" onClick={() => del('shuttle_vehicles', x.id, vehicles.load)} aria-label={`Delete ${x.label}`}><Icon name="trash" /></button></div>
+        <div className="row wrap" style={{ marginTop: 8, gap: 8 }}>
+          {x.tracker_added_at ? <span className="tag ok"><Icon name="check" />GPS tracker linked {fmtDate(x.tracker_added_at)}{x.tracker_note ? ` · ${x.tracker_note}` : ''}</span> : <span className="tag">No GPS tracker</span>}
+          <span className="spacer" />
+          <button className="btn small" onClick={() => setLinkFor(x)}><Icon name="link" />{x.tracker_added_at ? 'Replace tracker' : 'Link GPS tracker'}</button>
+          {x.tracker_added_at && <button className="btn small ghost" onClick={async () => { if (!confirm(`Unlink the tracker from ${x.label}? It will stop appearing on the map.`)) return; try { await rpc('set_vehicle_tracker', { p_vehicle: x.id, p_hash: null }); vehicles.load(); toast('Tracker unlinked'); } catch (e: any) { toast(e.message, 'error'); } }}>Unlink</button>}
+        </div>
+      </div>)}</div>
     </>
+  );
+}
+
+// A random device id for one vehicle's tracker. Only its SHA-256 hash is stored; the id itself is shown once.
+async function sha256Hex(text: string) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(d), b => b.toString(16).padStart(2, '0')).join('');
+}
+function newDeviceId() {
+  const b = new Uint8Array(24); crypto.getRandomValues(b);
+  return Array.from(b, x => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31]).join('').replace(/(.{6})(?=.)/g, '$1-');
+}
+function TrackerSetup({ vehicle, onDone }: { vehicle: any; onDone: () => void }) {
+  const { toast, shuttles } = useStore();
+  const [note, setNote] = useState('');
+  const [id, setId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const url = `${CONFIG.API_URL}/tracker`;
+  const live = shuttles.find(p => p.vehicle_id === vehicle.id && p.source === 'tracker');
+  const create = async () => {
+    setBusy(true);
+    try { const dev = newDeviceId(); await rpc('set_vehicle_tracker', { p_vehicle: vehicle.id, p_hash: await sha256Hex(dev), p_note: note.trim() || null }); setId(dev); }
+    catch (e: any) { toast(e.message, 'error'); } finally { setBusy(false); }
+  };
+  const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => toast('Copied'), () => toast('Copy failed — select and copy it by hand', 'error'));
+  return (
+    <div className="card" style={{ marginBottom: 10 }}>
+      <div className="row"><h3 style={{ flex: 1, margin: 0 }}>GPS tracker for {vehicle.label}</h3><button className="icon-btn" onClick={onDone} aria-label="Close"><Icon name="close" /></button></div>
+      {!id ? <>
+        <p className="sub">A tracker sends this bus’s position to the app on its own, every few seconds, like the trackers on a bike-share fleet. {vehicle.tracker_added_at && <b>Linking a new tracker stops the old one from working.</b>}</p>
+        <Input label="What is the tracker? (optional)" placeholder="e.g. Traccar Client on Samsung A05, or a GPS tracker device" value={note} onChange={e => setNote(e.target.value)} />
+        <button className="btn primary" disabled={busy} onClick={create}>{busy ? <span className="spinner" /> : <Icon name="link" />}Create device ID</button>
+      </> : <>
+        <Notice kind="warn">Copy this device ID now. It is shown only once; if it’s lost, link a new tracker.</Notice>
+        <div className="field"><label>Device ID</label><div className="row"><code className="tracker-secret" style={{ flex: 1 }}>{id}</code><button className="btn small" onClick={() => copy(id)}>Copy</button></div></div>
+        <div className="field"><label>Server URL</label><div className="row"><code className="tracker-secret" style={{ flex: 1 }}>{url}</code><button className="btn small" onClick={() => copy(url)}>Copy</button></div></div>
+        <b style={{ display: 'block', marginTop: 10 }}>Phone that stays in the bus (free)</b>
+        <ol className="setup-steps">
+          <li>Install <b>Traccar Client</b> from the Play Store or App Store on a phone with mobile data that stays in this bus, plugged into a charger.</li>
+          <li>Set <b>Device identifier</b> to the device ID and <b>Server URL</b> to the server URL above.</li>
+          <li>Set location accuracy to <b>High</b> and the interval to <b>5 seconds</b>, allow location <b>all the time</b>, and turn off battery optimisation for the app.</li>
+          <li>Switch <b>Service status</b> on. It keeps reporting with the screen off.</li>
+        </ol>
+        <b style={{ display: 'block', marginTop: 10 }}>GPS tracker device</b>
+        <ol className="setup-steps">
+          <li>Trackers that can send HTTP (OsmAnd protocol): point them at <code>{url}?id=DEVICE_ID&amp;lat=…&amp;lon=…&amp;timestamp=…&amp;speed=…&amp;bearing=…</code></li>
+          <li>Common SIM trackers (GT06, Teltonika and similar) talk to a Traccar server instead; set that server to forward positions to the same URL, with this device ID as <code>id</code>.</li>
+        </ol>
+        <div className={`live-strip ${live ? 'on' : ''}`} style={{ marginTop: 12 }} role="status">
+          {live ? <><span className="pulse" /><b>Receiving positions from this tracker</b></> : <><span className="spinner" /><span>Waiting for the first position… (buses outside the campus area are ignored)</span></>}
+        </div>
+        <button className="btn block" onClick={onDone}>Done</button>
+      </>}
+    </div>
   );
 }
 
