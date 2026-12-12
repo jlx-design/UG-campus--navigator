@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import MIGRATIONS from './migrations.json' with { type: 'json' };
 // UG Campus Navigator — server API (Neon Function, Node.js 24, no dependencies).
 // Endpoints:
 //   GET  /health                 → service + configuration status (no secrets)
@@ -613,6 +612,10 @@ async function migrate(req) {
   await sql(`create table if not exists public.schema_migrations (name text primary key, applied_at timestamptz not null default now())`);
   await sql(`alter table public.schema_migrations enable row level security`);
   const done = new Set((await sql(`select name from public.schema_migrations`)).map(r => r.name));
+  // Loaded only here, so deployments that apply migrations another way can ship index.mjs on its own.
+  let MIGRATIONS;
+  try { MIGRATIONS = (await import('./migrations.json', { with: { type: 'json' } })).default; }
+  catch { return fail(req, 500, 'no_migrations', 'migrations.json is not deployed with this function.'); }
   const out = [];
   for (const [name, stmts] of Object.entries(MIGRATIONS)) {
     if (done.has(name)) { out.push({ name, status: 'already applied' }); continue; }
