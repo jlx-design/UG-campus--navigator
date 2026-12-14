@@ -5,7 +5,7 @@ import { Empty, Loading, Notice, SourceLink } from '../components/common';
 import { icsFile } from '../lib/ics';
 import { jigsawGrid, jigsawRow } from '../lib/jigsaw';
 import { EVENT_CATS } from './Events';
-import { eventColor, flyerUrl, sameDay, useSavedEvents, useUpcomingEvents, weekStart, type PuzzleEvent } from '../lib/campusEvents';
+import { eventColor, flyerUrl, sameDay, useSavedEvents, useUpcomingEvents, venuePlace, weekStart, type PuzzleEvent } from '../lib/campusEvents';
 
 // ───── Campus Puzzle: campus events as jigsaw pieces ─────
 // The week is a row of interlocking pieces; picking an event assembles its flyer from nine pieces over a
@@ -48,7 +48,7 @@ export function PuzzleFlyer({ ev, color, width, maxHeight = 9999, assembled, onC
         const style: any = {
           clipPath: `path('${p.d}')`, WebkitClipPath: `path('${p.d}')`, transformOrigin: `${p.cx}px ${p.cy}px`,
           transform: assembled ? 'none' : `translate(${sx * w * 0.7}px, ${sy * h * 0.55}px) rotate(${r * 1.4}deg) scale(${i === 4 ? .5 : .8})`,
-          opacity: assembled ? 1 : 0, transitionDelay: assembled ? `${i * 130}ms` : '0ms',
+          opacity: assembled ? 1 : 0, transitionDelay: assembled ? `${i * 80}ms` : '0ms',
         };
         return <div key={i} className="pz-piece" style={style} aria-hidden="true">{art}</div>;
       })}
@@ -57,6 +57,17 @@ export function PuzzleFlyer({ ev, color, width, maxHeight = 9999, assembled, onC
       </svg>
     </button>
   );
+}
+
+/** "Find venue": walking directions to the event's place; says so plainly when the venue isn't in the directory. */
+function FindVenue({ ev }: { ev: PuzzleEvent }) {
+  const { byId, locations, goDirections, toast } = useStore();
+  const place = venuePlace(ev, byId, locations);
+  const go = () => {
+    if (place) { goDirections(place.id); return; }
+    toast(ev.venue_text ? `"${ev.venue_text}" isn't on the campus directory yet, so there's no walking route. Check the venue with the organiser.` : 'The organiser has not published a venue yet.', 'error');
+  };
+  return <button className="pz-btn solid" onClick={go} aria-label={place ? `Find venue: walk to ${place.name}` : 'Find venue'}><Icon name="walk" />Find venue</button>;
 }
 
 export function CampusPuzzle() {
@@ -73,12 +84,12 @@ export function CampusPuzzle() {
   const stageRef = useRef<HTMLDivElement>(null);
   const [stageW, setStageW] = useState(260);
 
-  useEffect(() => { const el = stageRef.current; if (!el) return; const ro = new ResizeObserver(() => setStageW(Math.min(350, Math.max(220, el.clientWidth - 92)))); ro.observe(el); return () => ro.disconnect(); }, [rows]);
+  useEffect(() => { const el = stageRef.current; if (!el) return; const ro = new ResizeObserver(() => setStageW(Math.min(520, Math.max(240, el.clientWidth - 8)))); ro.observe(el); return () => ro.disconnect(); }, [rows]);
   const ev = events[idx] as PuzzleEvent | undefined;
   // Re-assemble whenever the event changes.
   useEffect(() => {
     if (!ev) return; if (reduceMotion()) { setAssembled(true); return; }
-    setAssembled(false); const t = setTimeout(() => setAssembled(true), 250); return () => clearTimeout(t);
+    setAssembled(false); const t = setTimeout(() => setAssembled(true), 150); return () => clearTimeout(t);
   }, [ev?.id]);
   useEffect(() => { if (ev) setWeek(weekStart(new Date(ev.starts_at))); }, [ev?.id]);
 
@@ -147,7 +158,7 @@ export function CampusPuzzle() {
           <div className="pz-stage" ref={stageRef} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onPointerLeave={onUp}>
             <button className="pz-arrow" aria-label="Previous event" disabled={idx === 0} onClick={() => go(idx - 1)}><Icon name="arrowLeft" /></button>
             {ev && <div className="pz-card" style={{ transform: `translateX(${dx}px) rotate(${dx / 28}deg)` }}>
-              <PuzzleFlyer ev={ev} color={color} width={stageW} maxHeight={Math.max(300, Math.min(450, innerHeight - 400))} assembled={assembled} onClick={open} />
+              <PuzzleFlyer ev={ev} color={color} width={stageW} maxHeight={Math.max(360, innerHeight - 330)} assembled={assembled} onClick={open} />
             </div>}
             <button className="pz-arrow" aria-label="Next event" disabled={idx >= events.length - 1} onClick={() => go(idx + 1)}><Icon name="chevron" /></button>
           </div>
@@ -163,9 +174,7 @@ export function CampusPuzzle() {
               </div>
             </div>
             <div className="pz-actions">
-              {ev.location_id
-                ? <button className="pz-btn solid" onClick={() => goDirections(ev.location_id!)}><Icon name="walk" />Walk there</button>
-                : <a className="pz-btn solid" href={`#/updates/events/${ev.id}`}><Icon name="info" />Details</a>}
+              <FindVenue ev={ev} />
               <button className="pz-btn" aria-pressed={saved.has(ev.id)} onClick={snap}><Icon name={saved.has(ev.id) ? 'check' : 'puzzle'} />{saved.has(ev.id) ? 'Snapped in' : 'Snap to plans'}</button>
               {ev.ticket_url && ev.status !== 'cancelled' && <a className="pz-btn" href={ev.ticket_url} target="_blank" rel="noopener noreferrer"><Icon name="ticket" />Tickets</a>}
             </div>
@@ -178,7 +187,7 @@ export function CampusPuzzle() {
 
 /** One event: the flyer, details, walk there, tickets, calendar, save. */
 export function EventPass({ id }: { id: string }) {
-  const { byId, categories, user, goDirections, select, toast } = useStore();
+  const { byId, categories, user, select, toast, locations } = useStore();
   const { rows, err } = useUpcomingEvents();
   const { saved, toggle } = useSavedEvents(user?.id);
   const [assembled, setAssembled] = useState(false);
@@ -188,7 +197,7 @@ export function EventPass({ id }: { id: string }) {
   if (!rows) return <div className="screen"><Loading /></div>;
   if (!ev) return <div className="screen"><a className="btn ghost small" href="#/updates/events"><Icon name="arrowLeft" />Campus Puzzle</a><Empty icon="event" title="Event not found">It may have ended or been removed.</Empty></div>;
   const color = eventColor(ev, byId, categories); const s = new Date(ev.starts_at); const u = flyerUrl(ev);
-  const loc = ev.location_id ? byId.get(ev.location_id) : null; const v = loc?.name || ev.venue_text;
+  const place = venuePlace(ev, byId, locations); const v = place?.name || ev.venue_text;
   return (
     <div className="pz pz-detail" style={{ ['--pz' as any]: color }}>
       <div className="pz-bg" aria-hidden="true"><div className="pz-bg-layer" style={{ opacity: 1, backgroundImage: u ? `url("${u}")` : `radial-gradient(120% 80% at 50% 30%, ${color}, #0b1220 80%)` }} /><div className="pz-bg-shade" /></div>
@@ -207,10 +216,10 @@ export function EventPass({ id }: { id: string }) {
             </div>
           </div>
           <div className="pz-actions">
-            {loc && <button className="pz-btn solid" onClick={() => goDirections(loc.id)}><Icon name="walk" />Walk there</button>}
+            <FindVenue ev={ev} />
             <button className="pz-btn" aria-pressed={saved.has(ev.id)} onClick={() => toggle(ev.id).catch(x => toast(x.message, 'error'))}><Icon name={saved.has(ev.id) ? 'check' : 'puzzle'} />{saved.has(ev.id) ? 'Snapped in' : 'Snap to plans'}</button>
             {ev.status !== 'cancelled' && <button className="pz-btn" onClick={() => icsFile({ uid: ev.id, title: ev.title, start: s, minutes: ev.ends_at ? Math.max(15, (new Date(ev.ends_at).getTime() - s.getTime()) / 6e4) : 120, location: v || undefined, description: ev.description || undefined, alarmMin: 60 })}><Icon name="calendar" />Calendar</button>}
-            {loc && <button className="pz-btn" onClick={() => { select(loc.id); location.hash = '#/map'; }}><Icon name="map" />Map</button>}
+            {place && <button className="pz-btn" onClick={() => { select(place.id); location.hash = '#/map'; }}><Icon name="map" />Map</button>}
           </div>
           {ev.ticket_url && ev.status !== 'cancelled' && (
             <div className="pz-tickets">

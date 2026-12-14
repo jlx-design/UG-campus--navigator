@@ -63,3 +63,21 @@ export function useSavedEvents(userId: string | null | undefined) {
 /** Monday 00:00 (local) of the week holding d. */
 export function weekStart(d: Date) { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
 export const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+
+const norm = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * The directory place for an event's venue: its linked place, else a place whose name or alternative name
+ * matches the venue text exactly (or is contained in it). Returns null when nothing matches clearly, so
+ * the app never guesses a destination.
+ */
+export function venuePlace(e: Pick<PuzzleEvent, 'location_id' | 'venue_text'>, byId: Map<string, Location>, locations: Location[]): Location | null {
+  if (e.location_id && byId.get(e.location_id)) return byId.get(e.location_id)!;
+  const v = norm(e.venue_text || ''); if (v.length < 3) return null;
+  const names = (l: Location) => [l.name, ...(l.alt_names || [])].map(norm).filter(n => n.length >= 4);
+  const exact = locations.filter(l => names(l).includes(v));
+  if (exact.length === 1) return exact[0];
+  if (exact.length > 1) return null;
+  const inside = locations.filter(l => names(l).some(n => v.includes(n)));
+  return inside.length === 1 ? inside[0] : null;
+}
