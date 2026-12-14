@@ -25,13 +25,27 @@ export function eventColor(e: PuzzleEvent, byId: Map<string, Location>, categori
 }
 
 /** Upcoming published or cancelled events (from 6 hours ago), soonest first. */
+let cachedEvents: PuzzleEvent[] | null = null;
+let inflight: Promise<PuzzleEvent[]> | null = null;
+/** Fetch the upcoming events once, remember them, and start downloading their flyers so the puzzle opens with them ready. */
+export function prefetchEvents(): Promise<PuzzleEvent[]> {
+  if (inflight) return inflight;
+  const since = new Date(Date.now() - 6 * 3600e3).toISOString();
+  inflight = db<PuzzleEvent[]>('events', `select=*&status=neq.draft&or=(ends_at.gte.${since},and(ends_at.is.null,starts_at.gte.${since}))&order=starts_at.asc&limit=200`)
+    .then(r => {
+      cachedEvents = r;
+      r.filter(e => e.flyer_version).slice(0, 6).forEach(e => { const im = new Image(); im.decoding = 'async'; im.src = flyerUrl(e) as string; });
+      return r;
+    })
+    .finally(() => { inflight = null; });
+  return inflight;
+}
+
 export function useUpcomingEvents() {
-  const [rows, setRows] = useState<PuzzleEvent[] | null>(null); const [err, setErr] = useState('');
+  const [rows, setRows] = useState<PuzzleEvent[] | null>(cachedEvents); const [err, setErr] = useState('');
   const load = useCallback(() => {
     setErr('');
-    const since = new Date(Date.now() - 6 * 3600e3).toISOString();
-    db<PuzzleEvent[]>('events', `select=*&status=neq.draft&or=(ends_at.gte.${since},and(ends_at.is.null,starts_at.gte.${since}))&order=starts_at.asc&limit=200`)
-      .then(setRows).catch(e => setErr(e.message));
+    prefetchEvents().then(setRows).catch(e => setErr(e.message));
   }, []);
   useEffect(load, [load]);
   return { rows, err, load };

@@ -1,4 +1,5 @@
 import { FEATURES } from './config';
+import { prefetchEvents } from './lib/campusEvents';
 import { setPlaceTint } from './theme';
 import { placeColor } from './lib/placeColor';
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
@@ -88,6 +89,8 @@ const TAB_OF: Record<string, string> = {
 
 function Shell() {
   useEffect(() => { track('app_open'); }, []);
+  // Warm up the Campus Puzzle in the background once the map is up, so its flyers are already downloading when you open Updates.
+  useEffect(() => { if (!FEATURES.campusPuzzle) return; const t = setTimeout(() => { prefetchEvents().catch(() => {}); }, 2500); return () => clearTimeout(t); }, []);
   const hash = useHash();
   const [path, qs] = hash.slice(1).split('?');
   const params = new URLSearchParams(qs || '');

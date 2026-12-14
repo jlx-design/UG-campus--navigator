@@ -19,18 +19,21 @@ const when = (e: PuzzleEvent) => e.ends_at && !sameDay(new Date(e.starts_at), ne
 const reduceMotion = () => document.documentElement.dataset.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function useFlyerSize(url: string | null) {
-  const [ratio, setRatio] = useState(1.33);
+  const [st, setSt] = useState({ ratio: 1.33, loaded: false });
   useEffect(() => {
-    if (!url) { setRatio(1.33); return; }
-    const im = new Image(); im.onload = () => setRatio(Math.min(1.5, Math.max(0.9, im.naturalHeight / im.naturalWidth || 1.33))); im.src = url;
+    if (!url) { setSt({ ratio: 1.33, loaded: false }); return; }
+    let live = true; const im = new Image();
+    im.onload = () => { if (live) setSt({ ratio: Math.min(1.5, Math.max(0.9, im.naturalHeight / im.naturalWidth || 1.33)), loaded: true }); };
+    im.src = url; if (im.complete && im.naturalWidth) im.onload(null as any);
+    return () => { live = false; };
   }, [url]);
-  return ratio;
+  return st;
 }
 
 /** The flyer (or a typographic stand-in) built from nine jigsaw pieces that fly together. */
 export function PuzzleFlyer({ ev, color, width, maxHeight = 9999, phase = 'in', dir = 1, onClick }: { ev: PuzzleEvent; color: string; width: number; maxHeight?: number; phase?: 'in' | 'out'; dir?: 1 | -1; onClick?: () => void }) {
   const url = flyerUrl(ev);
-  const ratio = useFlyerSize(url);
+  const { ratio, loaded } = useFlyerSize(url);
   const w = Math.round(Math.min(width, maxHeight / ratio)), h = Math.round(w * ratio);
   const pieces = useMemo(() => jigsawGrid(w, h, 3, 3, 11, 18), [w, h]);
   // 'in': pieces start away (off to the side we came from) and glide home. 'out': they start home and glide away.
@@ -41,13 +44,17 @@ export function PuzzleFlyer({ ev, color, width, maxHeight = 9999, phase = 'in', 
     let r2 = 0; const r1 = requestAnimationFrame(() => { r2 = requestAnimationFrame(() => setHome(phase !== 'out')); });
     return () => { cancelAnimationFrame(r1); cancelAnimationFrame(r2); };
   }, []); // eslint-disable-line
+  // The poster stand-in shows at once; the real flyer fades in over it as soon as it has downloaded.
+  const standin = (
+    <div className="pz-standin" style={{ width: w, height: h, background: color }}>
+      <span className="pz-standin-cat">{EVENT_CATS[ev.category] || 'Event'}</span>
+      <span className="pz-standin-title">{ev.title}</span>
+      <span className="pz-standin-date">{new Date(ev.starts_at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })} · {time(ev.starts_at)}</span>
+    </div>
+  );
   const art = url
-    ? <img src={url} alt="" draggable={false} style={{ width: w, height: h, objectFit: 'cover', display: 'block' }} />
-    : <div className="pz-standin" style={{ width: w, height: h, background: color }}>
-        <span className="pz-standin-cat">{EVENT_CATS[ev.category] || 'Event'}</span>
-        <span className="pz-standin-title">{ev.title}</span>
-        <span className="pz-standin-date">{new Date(ev.starts_at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })} · {time(ev.starts_at)}</span>
-      </div>;
+    ? <div style={{ width: w, height: h, position: 'relative' }}>{standin}<img src={url} alt="" draggable={false} {...({ fetchpriority: 'high' } as any)} style={{ position: 'absolute', inset: 0, width: w, height: h, objectFit: 'cover', display: 'block', opacity: loaded ? 1 : 0, transition: 'opacity .5s ease' }} /></div>
+    : standin;
   const leaving = phase === 'out';
   return (
     <button type="button" className="pz-flyer" onClick={onClick} style={{ width: w, height: h, pointerEvents: leaving ? 'none' : undefined }} aria-label={`${ev.title}. Open details`} aria-hidden={leaving || undefined} tabIndex={leaving ? -1 : undefined}>
@@ -101,7 +108,7 @@ export function CampusPuzzle() {
   const stageRef = useRef<HTMLDivElement>(null);
   const [stageW, setStageW] = useState(260);
 
-  useEffect(() => { const el = stageRef.current; if (!el) return; const ro = new ResizeObserver(() => setStageW(Math.min(300, Math.max(200, el.clientWidth - 116)))); ro.observe(el); return () => ro.disconnect(); }, [rows]);
+  useEffect(() => { const el = stageRef.current; if (!el) return; const ro = new ResizeObserver(() => setStageW(Math.min(325, Math.max(210, el.clientWidth - 104)))); ro.observe(el); return () => ro.disconnect(); }, [rows]);
   const ev = events[idx] as PuzzleEvent | undefined;
   // When the event changes: the old flyer breaks up and glides off the way we are travelling while the new one glides in behind it.
   useEffect(() => {
@@ -181,10 +188,10 @@ export function CampusPuzzle() {
             <button className="pz-arrow" aria-label="Previous event" disabled={idx === 0} onClick={() => { releaseDx.current = 0; go(idx - 1); }}><Icon name="arrowLeft" /></button>
             {ev && <div className="pz-cardwrap">
               <div className="pz-card" style={{ transform: `translateX(${dx}px) rotate(${dx / 28}deg)` }}>
-                <PuzzleFlyer key={ev.id} ev={ev} color={color} width={stageW} maxHeight={Math.max(260, Math.min(340, innerHeight - 520))} dir={dir} onClick={open} />
+                <PuzzleFlyer key={ev.id} ev={ev} color={color} width={stageW} maxHeight={Math.max(280, Math.min(390, innerHeight - 460))} dir={dir} onClick={open} />
               </div>
               {leaving && <div className="pz-card pz-leaving" style={{ transform: `translate(-50%, -50%) translateX(${leaving.dx}px)` }}>
-                <PuzzleFlyer key={`out-${leaving.ev.id}`} ev={leaving.ev} color={leaving.color} width={stageW} maxHeight={Math.max(260, Math.min(340, innerHeight - 520))} phase="out" dir={leaving.dir} />
+                <PuzzleFlyer key={`out-${leaving.ev.id}`} ev={leaving.ev} color={leaving.color} width={stageW} maxHeight={Math.max(280, Math.min(390, innerHeight - 460))} phase="out" dir={leaving.dir} />
               </div>}
             </div>}
             <button className="pz-arrow" aria-label="Next event" disabled={idx >= events.length - 1} onClick={() => { releaseDx.current = 0; go(idx + 1); }}><Icon name="chevron" /></button>

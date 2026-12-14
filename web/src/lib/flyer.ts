@@ -32,13 +32,13 @@ export async function prepareFlyer(file: File): Promise<PreparedFlyer> {
   if (!/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type) && !/\.(jpe?g|png|webp)$/i.test(file.name)) throw new Error('Please choose a JPG, PNG or WebP image.');
   if (file.size > 25 * 1024 * 1024) throw new Error('That image is over 25 MB. Please choose a smaller one.');
   const bmp = await createImageBitmap(file).catch(() => { throw new Error('This image could not be read. Try a JPG or PNG.'); });
-  const scale = Math.min(1, 1080 / bmp.width, 1600 / bmp.height);
+  const scale = Math.min(1, 900 / bmp.width, 1400 / bmp.height);
   const w = Math.round(bmp.width * scale), h = Math.round(bmp.height * scale);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const x = c.getContext('2d')!; x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(bmp, 0, 0, w, h);
   const palette = paletteOf(c);
-  let q = 0.84, url = c.toDataURL('image/jpeg', q);
-  while (url.length > 1_300_000 && q > 0.45) { q -= 0.1; url = c.toDataURL('image/jpeg', q); }
+  let q = 0.8, url = c.toDataURL('image/jpeg', q);
+  while (url.length > 500_000 && q > 0.45) { q -= 0.1; url = c.toDataURL('image/jpeg', q); }
   if (url.length > 1_390_000) throw new Error('This flyer is too detailed to store. Try a smaller image.');
   return { data: url.slice(url.indexOf(',') + 1), mime: 'image/jpeg', width: w, height: h, preview: url, palette };
 }
