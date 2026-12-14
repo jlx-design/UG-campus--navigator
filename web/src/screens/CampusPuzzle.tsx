@@ -32,7 +32,7 @@ export function PuzzleFlyer({ ev, color, width, maxHeight = 9999, assembled, onC
   const url = flyerUrl(ev);
   const ratio = useFlyerSize(url);
   const w = Math.round(Math.min(width, maxHeight / ratio)), h = Math.round(w * ratio);
-  const pieces = useMemo(() => jigsawGrid(w, h, 3, 3, 11), [w, h]);
+  const pieces = useMemo(() => jigsawGrid(w, h, 3, 3, 11, 18), [w, h]);
   const scatter = [[-1.3, -1.2, -38], [0, -1.6, 22], [1.3, -1.2, 34], [-1.6, 0.1, -28], [0, 0, 0], [1.6, 0.15, 26], [-1.3, 1.4, 30], [0.1, 1.7, -20], [1.3, 1.4, -34]];
   const art = url
     ? <img src={url} alt="" draggable={false} style={{ width: w, height: h, objectFit: 'cover', display: 'block' }} />
@@ -48,7 +48,7 @@ export function PuzzleFlyer({ ev, color, width, maxHeight = 9999, assembled, onC
         const style: any = {
           clipPath: `path('${p.d}')`, WebkitClipPath: `path('${p.d}')`, transformOrigin: `${p.cx}px ${p.cy}px`,
           transform: assembled ? 'none' : `translate(${sx * w * 0.7}px, ${sy * h * 0.55}px) rotate(${r * 1.4}deg) scale(${i === 4 ? .5 : .8})`,
-          opacity: assembled ? 1 : 0, transitionDelay: assembled ? `${i * 80}ms` : '0ms',
+          opacity: assembled ? 1 : 0, transitionDelay: assembled ? `${i * 130}ms` : '0ms',
         };
         return <div key={i} className="pz-piece" style={style} aria-hidden="true">{art}</div>;
       })}
@@ -84,12 +84,12 @@ export function CampusPuzzle() {
   const stageRef = useRef<HTMLDivElement>(null);
   const [stageW, setStageW] = useState(260);
 
-  useEffect(() => { const el = stageRef.current; if (!el) return; const ro = new ResizeObserver(() => setStageW(Math.min(520, Math.max(240, el.clientWidth - 8)))); ro.observe(el); return () => ro.disconnect(); }, [rows]);
+  useEffect(() => { const el = stageRef.current; if (!el) return; const ro = new ResizeObserver(() => setStageW(Math.min(300, Math.max(200, el.clientWidth - 116)))); ro.observe(el); return () => ro.disconnect(); }, [rows]);
   const ev = events[idx] as PuzzleEvent | undefined;
   // Re-assemble whenever the event changes.
   useEffect(() => {
     if (!ev) return; if (reduceMotion()) { setAssembled(true); return; }
-    setAssembled(false); const t = setTimeout(() => setAssembled(true), 150); return () => clearTimeout(t);
+    setAssembled(false); const t = setTimeout(() => setAssembled(true), 250); return () => clearTimeout(t);
   }, [ev?.id]);
   useEffect(() => { if (ev) setWeek(weekStart(new Date(ev.starts_at))); }, [ev?.id]);
 
@@ -158,7 +158,7 @@ export function CampusPuzzle() {
           <div className="pz-stage" ref={stageRef} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onPointerLeave={onUp}>
             <button className="pz-arrow" aria-label="Previous event" disabled={idx === 0} onClick={() => go(idx - 1)}><Icon name="arrowLeft" /></button>
             {ev && <div className="pz-card" style={{ transform: `translateX(${dx}px) rotate(${dx / 28}deg)` }}>
-              <PuzzleFlyer ev={ev} color={color} width={stageW} maxHeight={Math.max(360, innerHeight - 330)} assembled={assembled} onClick={open} />
+              <PuzzleFlyer ev={ev} color={color} width={stageW} maxHeight={Math.max(260, Math.min(340, innerHeight - 520))} assembled={assembled} onClick={open} />
             </div>}
             <button className="pz-arrow" aria-label="Next event" disabled={idx >= events.length - 1} onClick={() => go(idx + 1)}><Icon name="chevron" /></button>
           </div>

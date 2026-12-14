@@ -11,18 +11,21 @@ function edge(x0: number, y0: number, x1: number, y1: number, t: number, h: numb
 }
 
 /** cols×rows pieces covering w×h, row by row. Each path is in the w×h coordinate space. */
-export function jigsawGrid(w: number, h: number, cols: number, rows: number, seed = 7): { d: string; cx: number; cy: number }[] {
+export function jigsawGrid(w: number, h: number, cols: number, rows: number, seed = 7, rad = 0): { d: string; cx: number; cy: number }[] {
   const r = rnd(seed); const tab = Math.min(w / cols, h / rows) * 0.22;
   const hs = Array.from({ length: rows - 1 }, () => Array.from({ length: cols }, () => (r() < .5 ? -1 : 1)));
   const vs = Array.from({ length: rows }, () => Array.from({ length: cols - 1 }, () => (r() < .5 ? -1 : 1)));
   const cw = w / cols, ch = h / rows; const out: { d: string; cx: number; cy: number }[] = [];
   for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
     const x0 = x * cw, y0 = y * ch, x1 = x0 + cw, y1 = y0 + ch;
-    const d = `M${x0.toFixed(1)},${y0.toFixed(1)} ` +
-      edge(x0, y0, x1, y0, y > 0 ? hs[y - 1][x] : 0, tab, true) + ' ' +
-      edge(x1, y0, x1, y1, x < cols - 1 ? vs[y][x] : 0, tab, false) + ' ' +
-      edge(x1, y1, x0, y1, y < rows - 1 ? hs[y][x] : 0, tab, true) + ' ' +
-      edge(x0, y1, x0, y0, x > 0 ? vs[y][x - 1] : 0, tab, false) + ' Z';
+    const f = (n: number) => n.toFixed(1);
+    const tl = rad && x === 0 && y === 0 ? rad : 0, tr = rad && x === cols - 1 && y === 0 ? rad : 0;
+    const br = rad && x === cols - 1 && y === rows - 1 ? rad : 0, bl = rad && x === 0 && y === rows - 1 ? rad : 0;
+    const d = `M${f(x0 + tl)},${f(y0)} ` +
+      edge(x0 + tl, y0, x1 - tr, y0, y > 0 ? hs[y - 1][x] : 0, tab, true) + (tr ? ` Q${f(x1)},${f(y0)} ${f(x1)},${f(y0 + tr)}` : '') + ' ' +
+      edge(x1, y0 + tr, x1, y1 - br, x < cols - 1 ? vs[y][x] : 0, tab, false) + (br ? ` Q${f(x1)},${f(y1)} ${f(x1 - br)},${f(y1)}` : '') + ' ' +
+      edge(x1 - br, y1, x0 + bl, y1, y < rows - 1 ? hs[y][x] : 0, tab, true) + (bl ? ` Q${f(x0)},${f(y1)} ${f(x0)},${f(y1 - bl)}` : '') + ' ' +
+      edge(x0, y1 - bl, x0, y0 + tl, x > 0 ? vs[y][x - 1] : 0, tab, false) + (tl ? ` Q${f(x0)},${f(y0)} ${f(x0 + tl)},${f(y0)}` : '') + ' Z';
     out.push({ d, cx: x0 + cw / 2, cy: y0 + ch / 2 });
   }
   return out;
