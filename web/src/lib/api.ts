@@ -59,12 +59,21 @@ out center tags;`;
 /** Admin-only: the browser fetches named campus features from Overpass, the server validates and upserts them. */
 export async function importOsm() {
   let data: any = null; let lastErr = '';
-  for (const url of ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
-    try {
-      const r = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: OVERPASS_QUERY }), signal: AbortSignal.timeout(130000) });
-      if (r.ok) { data = await r.json(); break; }
-      lastErr = `Overpass returned ${r.status}`;
-    } catch (e: any) { lastErr = e?.message || 'Overpass unreachable'; }
+  const mirrors = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+  for (let round = 0; round < 2 && !data; round++) {
+    for (const url of mirrors) {
+      try {
+        // GET with the query in the address: the most widely accepted form, and it avoids iOS Safari's form-body quirks.
+        const r = await fetch(`${url}?data=${encodeURIComponent(OVERPASS_QUERY)}`, { signal: AbortSignal.timeout(130000) });
+        const text = await r.text();
+        if (!r.ok) { lastErr = `${new URL(url).host} replied ${r.status}`; continue; }
+        let j: any;
+        try { j = JSON.parse(text); } catch { lastErr = `${new URL(url).host} sent something that is not data (it may be busy)`; continue; }
+        if (!Array.isArray(j.elements)) { lastErr = `${new URL(url).host} sent no places`; continue; }
+        data = j; break;
+      } catch (e: any) { lastErr = `${new URL(url).host}: ${e?.message || 'unreachable'}`; }
+    }
+    if (!data && round === 0) await new Promise(r => setTimeout(r, 4000));
   }
   if (!data) throw new ApiError(`Could not download OpenStreetMap data (${lastErr}). Try again later.`, 0, 'overpass');
   const keep = ['name', 'alt_name', 'short_name', 'old_name', 'official_name', 'description', 'building', 'amenity', 'leisure', 'office', 'shop', 'healthcare', 'tourism', 'barrier', 'highway', 'public_transport'];
