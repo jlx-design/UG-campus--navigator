@@ -51,9 +51,18 @@ export async function fn<T>(path: string, body: unknown, timeoutMs = 20000): Pro
 
 export const getRoute = (from: [number, number], to: [number, number]) => fn<RouteResult>('/route', { from, to });
 export const askAssistant = (messages: { role: string; content: string }[]) => fn<AssistantReply>('/assistant', { messages }, 50000);
-const OVERPASS_QUERY = `[out:json][timeout:120];
-area["amenity"="university"]["name"~"${CAMPUS.osmName}",i]->.ug;
-nwr(area.ug)["name"];
+// A plain map box around the campus is far quicker for Overpass than looking the university up by name first.
+const [[bw0, bs0], [be0, bn0]] = CAMPUS.bounds as unknown as [[number, number], [number, number]];
+const BOX = `${(bs0 - 0.008).toFixed(4)},${(bw0 - 0.008).toFixed(4)},${(bn0 + 0.008).toFixed(4)},${(be0 + 0.008).toFixed(4)}`;
+const OVERPASS_QUERY = `[out:json][timeout:60][bbox:${BOX}];
+nwr["name"]["building"];
+nwr["name"]["amenity"];
+nwr["name"]["leisure"];
+nwr["name"]["office"];
+nwr["name"]["shop"];
+nwr["name"]["healthcare"];
+nwr["name"]["tourism"];
+nwr["name"]["highway"="bus_stop"];
 out center tags;`;
 
 /** Admin-only: the browser fetches named campus features from Overpass, the server validates and upserts them. */
@@ -64,7 +73,7 @@ export async function importOsm() {
     for (const url of mirrors) {
       try {
         // GET with the query in the address: the most widely accepted form, and it avoids iOS Safari's form-body quirks.
-        const r = await fetch(`${url}?data=${encodeURIComponent(OVERPASS_QUERY)}`, { signal: AbortSignal.timeout(130000) });
+        const r = await fetch(`${url}?data=${encodeURIComponent(OVERPASS_QUERY)}`, { signal: AbortSignal.timeout(70000) });
         const text = await r.text();
         if (!r.ok) { lastErr = `${new URL(url).host} replied ${r.status}`; continue; }
         let j: any;
