@@ -17,9 +17,7 @@ export function PinPicker({ lat, lng, onChange, color = '#2563eb' }: { lat?: num
   const place = (la: number, ln: number, pan = false) => {
     const m = map.current; if (!m) return;
     if (!pin.current) {
-      const d = document.createElement('div');
-      d.style.cssText = `width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${color};border:3px solid #fff;box-shadow:0 3px 10px rgb(0 0 0 / .4);cursor:grab`;
-      pin.current = new maplibregl.Marker({ element: d, draggable: true, anchor: 'bottom', offset: [0, 4] }).setLngLat([ln, la]).addTo(m);
+      pin.current = new maplibregl.Marker({ color, draggable: true }).setLngLat([ln, la]).addTo(m);
       pin.current.on('dragend', () => { const p = pin.current.getLngLat(); cb.current(+p.lat.toFixed(6), +p.lng.toFixed(6)); });
     } else pin.current.setLngLat([ln, la]);
     if (pan) m.easeTo({ center: [ln, la], zoom: Math.max(m.getZoom(), 18) });
@@ -28,7 +26,7 @@ export function PinPicker({ lat, lng, onChange, color = '#2563eb' }: { lat?: num
   useEffect(() => {
     if (!el.current || typeof maplibregl === 'undefined') { setFail('The map could not load. Check your connection and try again.'); return; }
     const c: [number, number] = has ? [lng as number, lat as number] : [CAMPUS_CENTER[1], CAMPUS_CENTER[0]];
-    const m = new maplibregl.Map({ container: el.current, style: CONFIG.STYLE_STREETS, center: c, zoom: has ? 18 : Math.max(CAMPUS_ZOOM, 16), maxBounds: MAX_BOUNDS ? [[MAX_BOUNDS[0][1], MAX_BOUNDS[0][0]], [MAX_BOUNDS[1][1], MAX_BOUNDS[1][0]]] : undefined, attributionControl: { compact: true } });
+    const m = new maplibregl.Map({ container: el.current, style: CONFIG.STYLE_STREETS, center: c, zoom: has ? 18 : Math.max(CAMPUS_ZOOM, 16), maxBounds: MAX_BOUNDS ? [[MAX_BOUNDS[0][1], MAX_BOUNDS[0][0]], [MAX_BOUNDS[1][1], MAX_BOUNDS[1][0]]] : undefined, maxZoom: 20, attributionControl: { compact: true } });
     map.current = m;
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     m.on('click', (e: any) => { const la = +e.lngLat.lat.toFixed(6), ln = +e.lngLat.lng.toFixed(6); place(la, ln); cb.current(la, ln); });
@@ -36,9 +34,11 @@ export function PinPicker({ lat, lng, onChange, color = '#2563eb' }: { lat?: num
     return () => { m.remove(); map.current = null; pin.current = null; };
   }, []); // eslint-disable-line
 
+  const firstStyle = useRef(true);
   useEffect(() => {
+    if (firstStyle.current) { firstStyle.current = false; return; } // the map already starts on the street style
     const m = map.current; if (!m) return;
-    m.setStyle(sat ? { version: 8, glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf', sources: { sat: { type: 'raster', tiles: [CONFIG.SATELLITE_TILES], tileSize: 256, maxzoom: 19, attribution: CONFIG.SATELLITE_ATTRIBUTION } }, layers: [{ id: 'sat', type: 'raster', source: 'sat' }] } : CONFIG.STYLE_STREETS);
+    m.setStyle(sat ? { version: 8, glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf', sources: { sat: { type: 'raster', tiles: [CONFIG.SATELLITE_TILES], tileSize: 256, maxzoom: 17, attribution: CONFIG.SATELLITE_ATTRIBUTION } }, layers: [{ id: 'sat', type: 'raster', source: 'sat' }] } : CONFIG.STYLE_STREETS, { diff: false });
   }, [sat]);
 
   const here = () => {
