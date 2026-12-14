@@ -82,6 +82,8 @@ const P: Record<string, string> = {
   chart: 'M4 20V10m6 10V4m6 16v-7m4 7H2',
   download: 'M12 3v12m-5-5 5 5 5-5M4 21h16',
   share: 'M12 3v12M8 7l4-4 4 4M5 12v8h14v-8',
+  puzzle: 'M4 4h6v2.5a1.8 1.8 0 1 0 3.6 0V4H20v6h-2.5a1.8 1.8 0 1 0 0 3.6H20V20h-6v-2.5a1.8 1.8 0 1 0-3.6 0V20H4V4Z',
+  ticket: 'M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4V7Zm11 0v10',
   plusSquare: 'M4 4h16v16H4V4Zm8 4v8m-4-4h8',
   recenter: 'M12 2 4.5 20.3l.7.7L12 18l6.8 3 .7-.7L12 2Z',
   arrive: 'M12 21s7-6.3 7-12a7 7 0 0 0-14 0c0 5.7 7 12 7 12Zm-3-12 2 2 4-4',

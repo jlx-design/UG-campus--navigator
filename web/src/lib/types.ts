@@ -7,8 +7,9 @@ export interface Location {
   verification: Verification; last_verified_at: string | null; is_published: boolean;
   updated_at: string;
   is_listing?: boolean; is_sponsored?: boolean; listing_phone?: string | null; listing_website?: string | null;
+  theme_color?: string | null;
 }
-export interface Category { slug: string; label: string; icon: string; sort_order: number }
+export interface Category { slug: string; label: string; icon: string; sort_order: number; theme_color?: string | null }
 
 export interface Announcement {
   id: string; title: string; summary: string; body: string | null; category: string;

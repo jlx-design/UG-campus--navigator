@@ -24,3 +24,11 @@ export const CAMPUS_ZOOM = CAMPUS.zoom;
 export const CAMPUS_BOUNDS = CAMPUS.bounds as unknown as [[number, number], [number, number]];
 export const MAX_BOUNDS = CAMPUS.maxBounds as unknown as [[number, number], [number, number]];
 export const SERVICE_AREA = CAMPUS.serviceArea;
+
+// Features switched on per campus while they are piloted (UG first; KNUST, UCC and UHAS later).
+// Each needs its campus database on migration 010.
+const PILOT = ['ug'] as string[];
+export const FEATURES = {
+  campusPuzzle: PILOT.includes(CAMPUS.id),
+  placeColors: PILOT.includes(CAMPUS.id),
+};

@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { EventsList, UpdatesTabs } from './Events';
+import { CampusPuzzle, EventPass, MyPlans } from './CampusPuzzle';
+import { FEATURES } from '../config';
 import { db } from '../lib/api';
 import { useStore } from '../store';
 import { Icon } from '../components/Icon';
@@ -120,5 +122,11 @@ export function UpdateDetail({ id }: { id: string }) {
 }
 
 export function UpdatesRoute({ seg }: { seg: string[] }) {
+  if (seg[1] === 'events' && FEATURES.campusPuzzle) {
+    if (seg[2] === 'list') return <EventsList />;
+    if (seg[2] === 'plans') return <MyPlans />;
+    if (seg[2]) return <EventPass id={seg[2]} />;
+    return <CampusPuzzle />;
+  }
   return seg[1] === 'events' ? <EventsList /> : seg[1] ? <UpdateDetail id={seg[1]} /> : <UpdatesList />;
 }

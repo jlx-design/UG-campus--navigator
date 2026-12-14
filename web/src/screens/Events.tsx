@@ -4,12 +4,13 @@ import { useStore } from '../store';
 import { Icon } from '../components/Icon';
 import { Empty, Loading, Notice, SourceLink } from '../components/common';
 import { icsFile } from '../lib/ics';
+import { FEATURES } from '../config';
 
 export interface CampusEvent { id: string; title: string; description: string | null; starts_at: string; ends_at: string | null; location_id: string | null; venue_text: string | null; organiser: string | null; category: string; source_label: string; source_url: string | null; status: string }
 export const EVENT_CATS: Record<string, string> = { general: 'General', academic: 'Academic', sports: 'Sports', culture: 'Culture', religious: 'Faith', career: 'Careers', src: 'SRC', club: 'Clubs', health: 'Health' };
 
 export function UpdatesTabs({ active }: { active: 'news' | 'events' }) {
-  return <nav className="sched-tabs" aria-label="Updates sections"><a href="#/updates" aria-current={active === 'news' ? 'page' : undefined}><Icon name="bell" />News</a><a href="#/updates/events" aria-current={active === 'events' ? 'page' : undefined}><Icon name="event" />Events</a></nav>;
+  return <nav className="sched-tabs" aria-label="Updates sections"><a href="#/updates" aria-current={active === 'news' ? 'page' : undefined}><Icon name="bell" />News</a><a href="#/updates/events" aria-current={active === 'events' ? 'page' : undefined}><Icon name={FEATURES.campusPuzzle ? 'puzzle' : 'event'} />{FEATURES.campusPuzzle ? 'Campus Puzzle' : 'Events'}</a></nav>;
 }
 
 export function EventsList() {
@@ -53,6 +54,8 @@ export function EventsList() {
                 <div className="row wrap" style={{ marginTop: 8 }}>
                   {e.location_id && <button className="btn small primary" onClick={() => goDirections(e.location_id!)}><Icon name="walk" />Directions</button>}
                   {e.location_id && <button className="btn small" onClick={() => { select(e.location_id); location.hash = '#/map'; }}><Icon name="map" />Map</button>}
+                  {FEATURES.campusPuzzle && <a className="btn small" href={`#/updates/events/${e.id}`}><Icon name="puzzle" />Flyer</a>}
+                  {(e as any).ticket_url && e.status !== 'cancelled' && <a className="btn small" href={(e as any).ticket_url} target="_blank" rel="noopener noreferrer"><Icon name="ticket" />Tickets</a>}
                   {e.status !== 'cancelled' && <button className="btn small" onClick={() => icsFile({ uid: e.id, title: e.title, start: s, minutes: e.ends_at ? Math.max(15, (new Date(e.ends_at).getTime() - s.getTime()) / 6e4) : 60, location: v || undefined, description: e.description || undefined, alarmMin: 30 })}><Icon name="calendar" />Add to calendar</button>}
                 </div>
                 <div style={{ marginTop: 6 }}><SourceLink url={e.source_url} label={e.source_label} /></div>

@@ -1,3 +1,6 @@
+import { FEATURES } from '../config';
+import { setPlaceTint } from '../theme';
+import { placeColor } from '../lib/placeColor';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isIOS } from '../lib/install';
 import { K } from '../lib/keys';
@@ -190,6 +193,15 @@ export function NavigateOverlay({ mapApi }: { mapApi: React.MutableRefObject<Map
       toast('Off route — recalculating…'); voice.speak('Rerouting', true); request(geo.pos, true);
     }
   }, [progress]);
+
+  // Signature: the destination's colour washes the app, deepening along the real route as you walk.
+  useEffect(() => {
+    if (!FEATURES.placeColors) return;
+    const col = placeColor(dest, s.categories);
+    if (!col) { setPlaceTint(null); return; }
+    const done = arrived ? 1 : navigating && progress && total ? Math.max(0, Math.min(1, 1 - progress.remaining / total)) : 0;
+    setPlaceTint(col, 0.6 + 0.4 * done);
+  }, [dest?.id, s.categories, arrived, navigating, progress ? Math.round((progress.remaining / (total || 1)) * 50) : -1]);
 
   // Keep the screen on while navigating where supported
   useEffect(() => {

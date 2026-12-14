@@ -35,7 +35,13 @@ export function applyPrefs(p: Prefs) {
   root.dataset.surface = p.surface;
   root.dataset.radius = p.radius;
   root.dataset.motion = p.reduceMotion ? 'reduced' : 'full';
-  const a = /^#[0-9a-f]{6}$/i.test(p.accent) ? hexToRgb(p.accent) : hexToRgb(DEFAULT_PREFS.accent);
+  lastPrefs = p;
+  const base = /^#[0-9a-f]{6}$/i.test(p.accent) ? hexToRgb(p.accent) : hexToRgb(DEFAULT_PREFS.accent);
+  // Signature feature: the place you are looking at or walking to lends the app its colour.
+  // The accent reaches the place's true colour quickly (no muddy blends); k keeps rising to deepen the wash.
+  const a = tint.rgb && tint.k > 0 ? mix(base, tint.rgb, Math.min(1, tint.k * 1.8)) : base;
+  root.dataset.placeTint = tint.rgb && tint.k > 0.02 ? 'on' : 'off';
+  if (tint.rgb) { root.style.setProperty('--place-rgb', tint.rgb.join(' ')); root.style.setProperty('--place-k', tint.k.toFixed(3)); }
   // In dark mode lift the accent so text/icons keep contrast; derive tints from the same hue.
   const accent = dark ? mix(a, [255, 255, 255], lum(a) < 0.25 ? 0.35 : 0.15) : a;
   const on = lum(accent) > 0.45 ? '#0b1220' : '#ffffff';
@@ -50,4 +56,31 @@ export function applyPrefs(p: Prefs) {
 
 export function resolvedMapStyle(p: Prefs): Exclude<MapStyle, 'auto'> {
   return p.mapStyle === 'auto' ? (isDark(p) ? 'dark' : 'streets') : p.mapStyle;
+}
+
+// ───── Destination colour (signature feature) ─────
+// setPlaceTint('#15803d', 0.55) washes the app in a place's colour; strength 1 = fully that colour.
+// Changes are eased over ~0.6 s; null fades back to the person's own accent.
+let lastPrefs: Prefs | null = null;
+const tint: { rgb: number[] | null; k: number } = { rgb: null, k: 0 };
+let anim = 0;
+export function setPlaceTint(hex: string | null, strength = 0.55) {
+  const reduce = lastPrefs?.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const valid = !!hex && /^#[0-9a-f]{6}$/i.test(hex);
+  const fromRgb = tint.rgb, fromK = tint.k;
+  const toRgb = valid ? hexToRgb(hex!) : fromRgb;
+  const toK = valid ? Math.max(0, Math.min(1, strength)) : 0;
+  if (fromRgb && toRgb && fromRgb.join() === toRgb.join() && Math.abs(fromK - toK) < 0.005) return;
+  cancelAnimationFrame(anim);
+  const start = performance.now(), dur = reduce ? 0 : 600;
+  const step = (now: number) => {
+    const t = dur ? Math.min(1, (now - start) / dur) : 1; const e = 1 - Math.pow(1 - t, 3);
+    // Changing place: travel colour-to-colour rather than dipping back to the base accent.
+    tint.rgb = fromRgb && toRgb ? mix(fromRgb, toRgb, e) : toRgb;
+    tint.k = fromK + (toK - fromK) * e;
+    if (!valid && t >= 1) { tint.rgb = null; tint.k = 0; }
+    if (lastPrefs) applyPrefs(lastPrefs);
+    if (t < 1) anim = requestAnimationFrame(step);
+  };
+  anim = requestAnimationFrame(step);
 }

@@ -1,3 +1,6 @@
+import { FEATURES } from './config';
+import { setPlaceTint } from './theme';
+import { placeColor } from './lib/placeColor';
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { StoreProvider, useStore } from './store';
 import { MapView, type MapApi } from './components/MapView';
@@ -93,7 +96,14 @@ function Shell() {
   const isMap = top === 'map' || top === 'explore' || top === 'navigate' || top === 'follow';
   const mapApi = useRef<MapApi | null>(null);
   const [filter, setFilter] = useState<string | null>(null);
-  const { toastMsg, navigating } = useStore();
+  const { toastMsg, navigating, selectedId, byId, categories } = useStore();
+  // Destination colour: on the map, the selected place lends the app its colour. Navigate sets its own
+  // (deepening as you walk); every other screen fades back to the person's accent.
+  useEffect(() => {
+    if (!FEATURES.placeColors || top === 'navigate') return;
+    const loc = (top === 'map' || top === 'explore') && selectedId ? byId.get(selectedId) : null;
+    setPlaceTint(placeColor(loc, categories), 0.55);
+  }, [top, selectedId, byId, categories]);
   const unread = useUnreadCount();
   const [online, setOnline] = useState(navigator.onLine);
   useEffect(() => { const on = () => setOnline(true), off = () => setOnline(false); addEventListener('online', on); addEventListener('offline', off); return () => { removeEventListener('online', on); removeEventListener('offline', off); }; }, []);
@@ -120,6 +130,7 @@ function Shell() {
     <div className={`app ${isMap ? 'on-map' : ''}`}>
       {!online && <div className="offline-bar" role="status">Offline — saved screens work; maps, search, routes and AI need a connection.</div>}
       <MapView visible={isMap} apiRef={mapApi} filter={top === 'map' || top === 'explore' ? filter : null} />
+      {FEATURES.placeColors && <div className="place-wash" aria-hidden="true" />}
       {(top === 'map' || top === 'explore') && <ExploreOverlay mapApi={mapApi} filter={filter} setFilter={setFilter} />}
       {top === 'navigate' && <NavigateOverlay mapApi={mapApi} />}
       {top === 'follow' && <Suspense fallback={null}><Follow mapApi={mapApi} token={seg[1] || ''} /></Suspense>}
@@ -134,7 +145,7 @@ function Shell() {
           ))}
         </nav>
       )}
-      {!isMap && top !== 'assistant' && top !== 'welcome' && top !== 'admin' && !['login', 'register', 'forgot-password', 'reset-password'].includes(top) && (
+      {!isMap && top !== 'assistant' && top !== 'welcome' && top !== 'admin' && !(top === 'updates' && seg[1] === 'events' && FEATURES.campusPuzzle) && !['login', 'register', 'forgot-password', 'reset-password'].includes(top) && (
         <a href="#/assistant" className="ai-fab" aria-label="Ask Campus AI"><Icon name="askAi" /></a>
       )}
       <LocationReask />

@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { APP_NAME, CAMPUS, CONFIG } from '../config';
+import { APP_NAME, CAMPUS, CONFIG, FEATURES } from '../config';
 import { useStore } from '../store';
 import { db, importOsm, rpc } from '../lib/api';
 import { SearchBox } from '../components/SearchBox';
 import { EVENT_CATS } from './Events';
+import { prepareFlyer, type PreparedFlyer } from '../lib/flyer';
+import { flyerUrl } from '../lib/campusEvents';
 import { Icon } from '../components/Icon';
 import { BackLink, Empty, Loading, Notice, VerificationTag } from '../components/common';
 import { SECTIONS } from './Fresher';
@@ -89,6 +91,7 @@ function LocationsAdmin() {
       location_context: blank(edit.location_context || ''), alt_names: (edit.alt_names || []).map(s => s.trim()).filter(Boolean),
       accessibility: blank(edit.accessibility || ''), source_label: edit.source_label?.trim() || `${APP_NAME} editors`, source_url: blank(edit.source_url || ''),
       verification: edit.verification, is_published: edit.is_published ?? true,
+      ...(FEATURES.placeColors ? { theme_color: edit.theme_color || null } : {}),
       last_verified_at: edit.verification === 'verified' ? new Date().toISOString() : edit.last_verified_at ?? null,
     };
     if (!body.name || !body.category || !Number.isFinite(body.lat) || !Number.isFinite(body.lng)) { toast('Name, category and valid coordinates are required', 'error'); return; }
@@ -128,6 +131,13 @@ function LocationsAdmin() {
           <Text label="Description" value={edit.description || ''} onChange={e => setEdit({ ...edit, description: e.target.value })} />
           <Input label="Location context (e.g. near which landmark)" value={edit.location_context || ''} onChange={e => setEdit({ ...edit, location_context: e.target.value })} />
           <Input label="Accessibility (verified facts only)" value={edit.accessibility || ''} onChange={e => setEdit({ ...edit, accessibility: e.target.value })} />
+          {FEATURES.placeColors && (() => { const catCol = categories.find(c => c.slug === edit.category)?.theme_color || '#1d4ed8'; const cur = edit.theme_color || catCol; return (
+            <div className="field"><label>Place colour <span className="sub">(the app takes on this colour when someone selects or walks here)</span></label>
+              <div className="row wrap" style={{ gap: 8 }}>
+                <input type="color" aria-label="Place colour" value={cur} onChange={e => setEdit({ ...edit, theme_color: e.target.value.toLowerCase() })} style={{ width: 52, height: 44, padding: 2, borderRadius: 10, border: '1px solid var(--line)', background: 'var(--surface)' }} />
+                <span className="sub">{edit.theme_color ? 'Custom colour' : 'Using the category colour'}</span>
+                {edit.theme_color && <button className="btn small ghost" onClick={() => setEdit({ ...edit, theme_color: null })}>Use category colour</button>}
+              </div></div>); })()}
           <div className="row"><Input label="Source label" value={edit.source_label || ''} onChange={e => setEdit({ ...edit, source_label: e.target.value })} /><Input label="Source URL" type="url" value={edit.source_url || ''} onChange={e => setEdit({ ...edit, source_url: e.target.value })} /></div>
           <div className="row wrap">
             <div className="field"><label>Verification</label><select className="input" value={edit.verification} onChange={e => setEdit({ ...edit, verification: e.target.value as any })}><option value="verified">Verified</option><option value="unverified">Unverified</option><option value="osm_imported">OSM imported</option></select></div>
@@ -721,16 +731,38 @@ function EventsAdmin() {
   const { rows, err, load } = useRows<any>('events', 'select=*&order=starts_at.desc&limit=300');
   const [e, setE] = useState<any | null>(null);
   const local = (iso: string | null) => { if (!iso) return ''; const d = new Date(iso); const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+  const [flyer, setFlyer] = useState<PreparedFlyer | null>(null); const [dropFlyer, setDropFlyer] = useState(false); const [busy, setBusy] = useState(false);
+  const edit = (x: any) => { setE(x); setFlyer(null); setDropFlyer(false); };
+  const pickFlyer = async (f: File | undefined) => {
+    if (!f) return;
+    try { const p = await prepareFlyer(f); setFlyer(p); setDropFlyer(false); setE((cur: any) => ({ ...cur, accent: cur?.accent || p.palette[0] || null })); }
+    catch (x: any) { toast(x.message, 'error'); }
+  };
   const save = async () => {
-    const body = { title: e.title?.trim(), description: blank(e.description || ''), starts_at: e.starts ? new Date(e.starts).toISOString() : null, ends_at: e.ends ? new Date(e.ends).toISOString() : null,
+    const body: any = { title: e.title?.trim(), description: blank(e.description || ''), starts_at: e.starts ? new Date(e.starts).toISOString() : null, ends_at: e.ends ? new Date(e.ends).toISOString() : null,
       location_id: e.location_id || null, venue_text: e.location_id ? null : blank(e.venue_text || ''), organiser: blank(e.organiser || ''), category: e.category || 'general',
       source_label: e.source_label?.trim(), source_url: blank(e.source_url || ''), status: e.status || 'draft' };
+    if (FEATURES.campusPuzzle) Object.assign(body, { accent: e.accent || null, ticket_url: blank(e.ticket_url || ''), ticket_note: blank(e.ticket_note || ''), price_note: blank(e.price_note || '') });
     if (!body.title || !body.starts_at || !body.source_label) return toast('Title, start time and source are required', 'error');
-    try { if (e.id) await db('events', `id=eq.${e.id}`, { method: 'PATCH', body, prefer: 'return=minimal' }); else await db('events', '', { method: 'POST', body, prefer: 'return=minimal' }); setE(null); load(); toast('Event saved'); } catch (x: any) { toast(x.message, 'error'); }
+    if (body.ticket_url && !/^https:\/\//i.test(body.ticket_url)) return toast('The ticket link must start with https://', 'error');
+    setBusy(true);
+    try {
+      let id = e.id as string | undefined;
+      if (id) await db('events', `id=eq.${id}`, { method: 'PATCH', body, prefer: 'return=minimal' });
+      else id = (await db<any[]>('events', 'select=id', { method: 'POST', body, prefer: 'return=representation' }))[0]?.id;
+      if (id && flyer) {
+        await db('event_flyers', 'on_conflict=event_id', { method: 'POST', body: { event_id: id, mime: flyer.mime, data: flyer.data, width: flyer.width, height: flyer.height }, prefer: 'resolution=merge-duplicates,return=minimal' });
+        await db('events', `id=eq.${id}`, { method: 'PATCH', body: { flyer_version: Math.floor(Date.now() / 1000) }, prefer: 'return=minimal' });
+      } else if (id && dropFlyer) {
+        await db('event_flyers', `event_id=eq.${id}`, { method: 'DELETE', prefer: 'return=minimal' });
+        await db('events', `id=eq.${id}`, { method: 'PATCH', body: { flyer_version: null }, prefer: 'return=minimal' });
+      }
+      edit(null); load(); toast('Event saved');
+    } catch (x: any) { toast(x.message, 'error'); } finally { setBusy(false); }
   };
   return (
     <>
-      <button className="btn" style={{ marginBottom: 12 }} onClick={() => setE({ category: 'general', status: 'draft' })}><Icon name="plus" />New event</button>
+      <button className="btn" style={{ marginBottom: 12 }} onClick={() => edit({ category: 'general', status: 'draft' })}><Icon name="plus" />New event</button>
       {e && <div className="card" style={{ marginBottom: 12 }}>
         <Input label="Title" value={e.title || ''} onChange={x => setE({ ...e, title: x.target.value })} />
         <div className="row wrap"><Input label="Starts" type="datetime-local" value={e.starts ?? local(e.starts_at)} onChange={x => setE({ ...e, starts: x.target.value })} /><Input label="Ends (optional)" type="datetime-local" value={e.ends ?? local(e.ends_at)} onChange={x => setE({ ...e, ends: x.target.value })} /></div>
@@ -738,12 +770,32 @@ function EventsAdmin() {
         <PlacePick value={e.location_id || null} onChange={id => setE({ ...e, location_id: id })} label="Venue (from directory)" />
         {!e.location_id && <Input label="…or venue text" value={e.venue_text || ''} onChange={x => setE({ ...e, venue_text: x.target.value })} />}
         <Text label="Description" value={e.description || ''} onChange={x => setE({ ...e, description: x.target.value })} />
+        {FEATURES.campusPuzzle && (() => { const cur = flyer?.preview || (!dropFlyer && flyerUrl(e)); const pal = flyer?.palette || []; return (
+          <div className="field"><label>Flyer <span className="sub">(Campus Puzzle cuts it into pieces and uses its colours)</span></label>
+            <div className="row wrap" style={{ alignItems: 'flex-start', gap: 12 }}>
+              {cur ? <img src={cur} alt="Flyer preview" style={{ width: 110, maxHeight: 160, objectFit: 'cover', borderRadius: 10, border: '1px solid var(--line)' }} />
+                : <div style={{ width: 110, height: 140, borderRadius: 10, border: '2px dashed var(--line)', display: 'grid', placeItems: 'center', color: 'var(--text-3)', fontSize: '.8rem', textAlign: 'center' }}>No flyer</div>}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0, flex: 1 }}>
+                <label className="btn small" style={{ alignSelf: 'flex-start' }}><Icon name="plus" />{cur ? 'Replace flyer' : 'Upload flyer'}<input type="file" accept="image/*" hidden onChange={x => pickFlyer(x.target.files?.[0])} /></label>
+                {cur && <button className="btn small ghost" style={{ alignSelf: 'flex-start' }} onClick={() => { setFlyer(null); setDropFlyer(true); }}><Icon name="trash" />Remove flyer</button>}
+                <span className="sub">Piece colour{pal.length ? ', picked from the flyer' : ''}:</span>
+                <div className="row wrap" style={{ gap: 6 }} role="radiogroup" aria-label="Piece colour">
+                  {pal.map(c => <button key={c} role="radio" aria-checked={e.accent === c} aria-label={c} onClick={() => setE({ ...e, accent: c })} style={{ width: 34, height: 34, borderRadius: 9, background: c, border: e.accent === c ? '3px solid var(--text)' : '2px solid var(--surface)', boxShadow: '0 0 0 1px var(--line)', cursor: 'pointer' }} />)}
+                  <input type="color" aria-label="Custom piece colour" value={e.accent || '#1d4ed8'} onChange={x => setE({ ...e, accent: x.target.value.toLowerCase() })} style={{ width: 40, height: 36, padding: 2, borderRadius: 9, border: '1px solid var(--line)', background: 'var(--surface)' }} />
+                  {e.accent && <button className="btn small ghost" onClick={() => setE({ ...e, accent: null })}>Automatic</button>}
+                </div>
+              </div>
+            </div></div>); })()}
+        {FEATURES.campusPuzzle && <>
+          <Input label="Ticket link (official seller, https://…)" value={e.ticket_url || ''} onChange={x => setE({ ...e, ticket_url: x.target.value })} />
+          <div className="row wrap"><Input label="Prices (optional)" placeholder="e.g. From GH¢200" value={e.price_note || ''} onChange={x => setE({ ...e, price_note: x.target.value })} /><Input label="Other ways to buy (optional)" placeholder="e.g. Dial *714*2026#" value={e.ticket_note || ''} onChange={x => setE({ ...e, ticket_note: x.target.value })} /></div>
+        </>}
         <SRC v={e} set={setE} />
         <div className="field"><label>Status</label><div className="seg">{['draft', 'published', 'cancelled'].map(st => <button key={st} aria-pressed={e.status === st} onClick={() => setE({ ...e, status: st })}>{st}</button>)}</div></div>
-        <div className="row"><button className="btn primary" onClick={save}>Save</button><button className="btn ghost" onClick={() => setE(null)}>Cancel</button></div></div>}
+        <div className="row"><button className="btn primary" onClick={save} disabled={busy}>{busy ? <span className="spinner" /> : null}Save</button><button className="btn ghost" onClick={() => edit(null)}>Cancel</button></div></div>}
       {err && <Notice kind="error">{err}</Notice>}{!rows && !err && <Loading />}
       {rows?.length === 0 && <Empty icon="event" title="No events yet" />}
-      <div className="list">{rows?.map(r => <div key={r.id} className="card row"><div style={{ flex: 1, minWidth: 0 }}><b>{r.title}</b><div className="sub">{new Date(r.starts_at).toLocaleString()} · {(r.location_id && byId.get(r.location_id)?.name) || r.venue_text || 'no venue'} · <b>{r.status}</b></div></div><button className="btn small" onClick={() => setE(r)}><Icon name="edit" /></button>
+      <div className="list">{rows?.map(r => <div key={r.id} className="card row"><div style={{ flex: 1, minWidth: 0 }}><b>{r.title}</b><div className="sub">{new Date(r.starts_at).toLocaleString()} · {(r.location_id && byId.get(r.location_id)?.name) || r.venue_text || 'no venue'} · <b>{r.status}</b></div></div><button className="btn small" onClick={() => edit(r)}><Icon name="edit" /></button>
         <button className="btn small" onClick={async () => { if (confirm('Delete this event?')) { await db('events', `id=eq.${r.id}`, { method: 'DELETE', prefer: 'return=minimal' }).catch(x => toast(x.message, 'error')); load(); } }}><Icon name="trash" /></button></div>)}</div>
     </>
   );

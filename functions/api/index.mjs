@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 //   POST /assistant              → AI assistant grounded on the app's verified records
 //   POST /admin/import-osm       → admin-only: import named campus features from OpenStreetMap
 //   GET|POST /tracker            → live position from a shuttle's GPS tracker (OsmAnd / Traccar Client protocol)
+//   GET  /flyer/<event id>       → an event's flyer image (Campus Puzzle)
 // Secrets live only in this function's environment.
 
 const env = process.env;
@@ -729,6 +730,19 @@ async function cronReminders(req) {
   return json(req, 200, { classes: classes.length, exams: exams.length, announcements: anns.length, sent });
 }
 
+// GET /flyer/<event id>?v=<version> → the event's flyer image (written by editors in Admin → Events).
+async function flyer(req, path) {
+  const id = path.slice('/flyer/'.length);
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return fail(req, 400, 'bad_request', 'Invalid event id.');
+  // Served by unguessable event id; drafts too, so editors can preview a flyer before publishing.
+  const rows = await sql(`select mime, data from public.event_flyers where event_id = $1`, [id]);
+  if (!rows.length) return new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'public, max-age=300', ...cors(req) } });
+  const versioned = new URL(req.url).searchParams.has('v');
+  return new Response(Buffer.from(rows[0].data, 'base64'), { status: 200, headers: {
+    'Content-Type': rows[0].mime, 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'cross-origin',
+    'Cache-Control': versioned ? 'public, max-age=31536000, immutable' : 'public, max-age=600', ...cors(req) } });
+}
+
 export default {
   async fetch(req) {
     const path = new URL(req.url).pathname.replace(/\/+$/, '') || '/';
@@ -745,6 +759,7 @@ export default {
       if ((req.method === 'POST' || req.method === 'GET') && path === '/cron/reminders') return await cronReminders(req);
       if (req.method === 'POST' && path === '/push/test') return await pushTest(req);
       if (req.method === 'GET' && path === '/admin/migrate') return await migrate(req);
+      if (req.method === 'GET' && path.startsWith('/flyer/')) return await flyer(req, path);
       return fail(req, 404, 'not_found', 'Unknown endpoint.');
     } catch (e) {
       console.error('request failed', path, e?.message);
