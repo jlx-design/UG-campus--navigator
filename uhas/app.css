@@ -1053,3 +1053,10 @@ img.welcome-mark { border-radius: 14px; }
 :root[data-motion="reduced"] .bottom-nav .nav-glow { transition: none; }
 /* dark Campus Puzzle pages: keep the safe area under the dock dark too */
 body:has(.pz) { background: #0b1220; }
+
+/* Keep the whole app pinned to the screen on phones: only the content inside scrolls (no page bounce). */
+html, body { overflow: hidden; overscroll-behavior: none; }
+.app { position: fixed; inset: 0; height: auto; }
+.page { overscroll-behavior: contain; }
+/* Dock sits lower, closer to the home indicator. */
+.bottom-nav, :root .bottom-nav { bottom: max(8px, calc(var(--safe-b) - 18px)); }
