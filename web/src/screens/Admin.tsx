@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { PinPicker } from '../components/PinPicker';
 import { APP_NAME, CAMPUS, CONFIG, FEATURES } from '../config';
 import { useStore } from '../store';
 import { db, importOsm, rpc } from '../lib/api';
@@ -94,7 +95,7 @@ function LocationsAdmin() {
       ...(FEATURES.placeColors ? { theme_color: edit.theme_color || null } : {}),
       last_verified_at: edit.verification === 'verified' ? new Date().toISOString() : edit.last_verified_at ?? null,
     };
-    if (!body.name || !body.category || !Number.isFinite(body.lat) || !Number.isFinite(body.lng)) { toast('Name, category and valid coordinates are required', 'error'); return; }
+    if (!body.name || !body.category || !Number.isFinite(body.lat) || !Number.isFinite(body.lng)) { toast(!body.name ? 'Type the place name' : 'Tap the map to drop the pin', 'error'); return; }
     try {
       if (edit.id) await db('locations', `id=eq.${edit.id}`, { method: 'PATCH', body, prefer: 'return=minimal' });
       else await db('locations', '', { method: 'POST', body, prefer: 'return=minimal' });
@@ -126,7 +127,8 @@ function LocationsAdmin() {
           <h3>{edit.id ? 'Edit place' : 'New place'}</h3>
           <Input label="Official / verified name" value={edit.name || ''} onChange={e => setEdit({ ...edit, name: e.target.value })} />
           <div className="field"><label>Category</label><select className="input" value={edit.category} onChange={e => setEdit({ ...edit, category: e.target.value })}>{categories.map(c => <option key={c.slug} value={c.slug}>{c.label}</option>)}</select></div>
-          <div className="row"><Input label="Latitude" inputMode="decimal" value={edit.lat ?? ''} onChange={e => setEdit({ ...edit, lat: e.target.value as any })} /><Input label="Longitude" inputMode="decimal" value={edit.lng ?? ''} onChange={e => setEdit({ ...edit, lng: e.target.value as any })} /></div>
+          <PinPicker lat={edit.lat as any} lng={edit.lng as any} color={categories.find(c => c.slug === edit.category)?.theme_color || '#2563eb'} onChange={(la, ln) => setEdit({ ...edit, lat: la, lng: ln })} />
+          <details style={{ margin: '8px 0' }}><summary style={{ cursor: 'pointer', fontWeight: 700, padding: '8px 0' }}>More details (optional)</summary>
           <Input label="Alternative names (comma-separated)" value={(edit.alt_names || []).join(', ')} onChange={e => setEdit({ ...edit, alt_names: e.target.value.split(',') })} />
           <Text label="Description" value={edit.description || ''} onChange={e => setEdit({ ...edit, description: e.target.value })} />
           <Input label="Location context (e.g. near which landmark)" value={edit.location_context || ''} onChange={e => setEdit({ ...edit, location_context: e.target.value })} />
@@ -143,6 +145,7 @@ function LocationsAdmin() {
             <div className="field"><label>Verification</label><select className="input" value={edit.verification} onChange={e => setEdit({ ...edit, verification: e.target.value as any })}><option value="verified">Verified</option><option value="unverified">Unverified</option><option value="osm_imported">OSM imported</option></select></div>
             <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={edit.is_published ?? true} onChange={e => setEdit({ ...edit, is_published: e.target.checked })} />Published</label>
           </div>
+          </details>
           <div className="row"><button className="btn primary" onClick={save}>Save</button><button className="btn ghost" onClick={() => setEdit(null)}>Cancel</button></div>
         </div>
       )}
