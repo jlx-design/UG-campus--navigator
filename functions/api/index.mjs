@@ -18,6 +18,9 @@ const AI_MODEL = env.AI_MODEL || 'claude-sonnet-5-5';
 const CAMPUS_NAME = env.CAMPUS_NAME || 'University of Ghana, Legon';
 const CAMPUS_OSM_NAME = env.CAMPUS_OSM_NAME || 'University of Ghana';
 const CAMPUS_TZ = env.CAMPUS_TZ || 'Africa/Accra';
+// Minutes between reminder runs (the schedule is slowed to let the database sleep). Class reminders look this
+// much further ahead so none fall between runs; they may arrive up to this many minutes early.
+const CRON_GAP_MIN = Math.max(0, Math.min(60, Number(env.CRON_GAP_MIN ?? 30) || 0));
 const AREA = (() => { try { return JSON.parse(env.CAMPUS_AREA); } catch { return { minLat: 5.60, maxLat: 5.70, minLng: -0.23, maxLng: -0.15 }; } })();
 
 // ───────────── HTTP helpers ─────────────
@@ -691,10 +694,10 @@ async function cronReminders(req) {
     from public.class_sessions s join public.courses c on c.id = s.course_id join public.profiles p on p.user_id = s.user_id
     left join public.locations l on l.id = s.location_id, n
     where p.remind_classes and s.weekday = extract(isodow from n.t)
-      and s.starts_at > n.t::time and s.starts_at <= (n.t + make_interval(mins => p.remind_lead_min))::time
+      and s.starts_at > n.t::time and s.starts_at <= (n.t + make_interval(mins => p.remind_lead_min + $2))::time
       and exists (select 1 from public.push_subscriptions ps where ps.user_id = s.user_id)
       and not exists (select 1 from public.push_log pl where pl.user_id = s.user_id and pl.ref = 'class:' || s.id || ':' || n.t::date)
-    limit 500`, [CAMPUS_TZ]);
+    limit 500`, [CAMPUS_TZ, CRON_GAP_MIN]);
   for (const c of classes) {
     await sql(`insert into public.push_log(user_id, ref) values ($1, $2) on conflict do nothing`, [c.user_id, `class:${c.id}:${c.day}`]);
     const url = c.location_id ? `./#/navigate?to=${c.location_id}` : './#/schedule';
