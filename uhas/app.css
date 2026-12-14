@@ -932,7 +932,7 @@ img.welcome-mark { border-radius: 14px; }
 .page:has(> .pz)::before { display: none; }
 .pz { position: relative; min-height: 100%; color: #fff; overflow: hidden; isolation: isolate; }
 .pz-bg { position: absolute; inset: 0; z-index: -1; overflow: hidden; background: #0b1220; }
-.pz-bg-layer { position: absolute; inset: -80px; background-size: cover; background-position: center; filter: blur(40px) saturate(1.35) brightness(.78); transform: scale(1.12); transition: opacity 1.6s var(--ease); }
+.pz-bg-layer { position: absolute; inset: -80px; background-size: cover; background-position: center; filter: blur(40px) saturate(1.35) brightness(.78); transform: scale(1.12); transition: opacity 1.1s var(--ease); }
 .pz-bg-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgb(6 10 24 / .55), rgb(6 10 24 / .22) 32%, rgb(6 10 24 / .3) 62%, rgb(6 10 24 / .82)); }
 .pz-inner { position: relative; padding: calc(14px + var(--safe-t)) 16px calc(var(--nav-h) + 96px + var(--safe-b)); max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
 .pz-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
