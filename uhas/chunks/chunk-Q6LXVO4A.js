@@ -1,0 +1,1 @@
+import{c as o}from"./chunk-RROC5JY7.js";o();var r=/^#[0-9a-f]{6}$/i;function u(t,n){if(!t)return null;if(t.theme_color&&r.test(t.theme_color))return t.theme_color;let e=n.find(l=>l.slug===t.category)?.theme_color;return e&&r.test(e)?e:null}export{u as a};
