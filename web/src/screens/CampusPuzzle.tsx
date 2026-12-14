@@ -28,12 +28,19 @@ function useFlyerSize(url: string | null) {
 }
 
 /** The flyer (or a typographic stand-in) built from nine jigsaw pieces that fly together. */
-export function PuzzleFlyer({ ev, color, width, maxHeight = 9999, assembled, onClick }: { ev: PuzzleEvent; color: string; width: number; maxHeight?: number; assembled: boolean; onClick?: () => void }) {
+export function PuzzleFlyer({ ev, color, width, maxHeight = 9999, phase = 'in', dir = 1, onClick }: { ev: PuzzleEvent; color: string; width: number; maxHeight?: number; phase?: 'in' | 'out'; dir?: 1 | -1; onClick?: () => void }) {
   const url = flyerUrl(ev);
   const ratio = useFlyerSize(url);
   const w = Math.round(Math.min(width, maxHeight / ratio)), h = Math.round(w * ratio);
   const pieces = useMemo(() => jigsawGrid(w, h, 3, 3, 11, 18), [w, h]);
-  const scatter = [[-1.3, -1.2, -38], [0, -1.6, 22], [1.3, -1.2, 34], [-1.6, 0.1, -28], [0, 0, 0], [1.6, 0.15, 26], [-1.3, 1.4, 30], [0.1, 1.7, -20], [1.3, 1.4, -34]];
+  // 'in': pieces start away (off to the side we came from) and glide home. 'out': they start home and glide away.
+  // Starting state is set before first paint, then flipped two frames later so the browser always animates it.
+  const [home, setHome] = useState(phase === 'out' ? true : reduceMotion());
+  useEffect(() => {
+    if (reduceMotion()) { setHome(phase !== 'out'); return; }
+    let r2 = 0; const r1 = requestAnimationFrame(() => { r2 = requestAnimationFrame(() => setHome(phase !== 'out')); });
+    return () => { cancelAnimationFrame(r1); cancelAnimationFrame(r2); };
+  }, []); // eslint-disable-line
   const art = url
     ? <img src={url} alt="" draggable={false} style={{ width: w, height: h, objectFit: 'cover', display: 'block' }} />
     : <div className="pz-standin" style={{ width: w, height: h, background: color }}>
@@ -41,18 +48,25 @@ export function PuzzleFlyer({ ev, color, width, maxHeight = 9999, assembled, onC
         <span className="pz-standin-title">{ev.title}</span>
         <span className="pz-standin-date">{new Date(ev.starts_at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })} · {time(ev.starts_at)}</span>
       </div>;
+  const leaving = phase === 'out';
   return (
-    <button type="button" className="pz-flyer" onClick={onClick} style={{ width: w, height: h }} aria-label={`${ev.title}. Open details`}>
+    <button type="button" className="pz-flyer" onClick={onClick} style={{ width: w, height: h, pointerEvents: leaving ? 'none' : undefined }} aria-label={`${ev.title}. Open details`} aria-hidden={leaving || undefined} tabIndex={leaving ? -1 : undefined}>
       {pieces.map((p, i) => {
-        const [sx, sy, r] = scatter[i];
+        const col = i % 3, row = Math.floor(i / 3);
+        // One wave across the flyer: columns land in the order of travel, each row a touch behind the last.
+        const order = (dir > 0 ? col : 2 - col) * 3 + row;
+        const side = leaving ? -dir : dir;
+        const away = `translate(${side * w * (0.95 + col * 0.06)}px, ${(row - 1) * h * 0.07}px) rotate(${side * (3 + (i % 3) * 1.5) * (row % 2 ? -1 : 1)}deg) scale(.94)`;
         const style: any = {
           clipPath: `path('${p.d}')`, WebkitClipPath: `path('${p.d}')`, transformOrigin: `${p.cx}px ${p.cy}px`,
-          transform: assembled ? 'none' : `translate(${sx * w * 0.7}px, ${sy * h * 0.55}px) rotate(${r * 1.4}deg) scale(${i === 4 ? .5 : .8})`,
-          opacity: assembled ? 1 : 0, transitionDelay: assembled ? `${i * 130}ms` : '0ms',
+          transform: home ? 'none' : away, opacity: home ? 1 : 0,
+          transition: home
+            ? `transform 1.35s cubic-bezier(.2, .85, .3, 1) ${120 + order * 55}ms, opacity .55s ease-out ${120 + order * 55}ms`
+            : `transform .6s cubic-bezier(.5, 0, .85, .4) ${(leaving ? order : 0) * 25}ms, opacity .45s ease-in ${(leaving ? order : 0) * 25 + 60}ms`,
         };
         return <div key={i} className="pz-piece" style={style} aria-hidden="true">{art}</div>;
       })}
-      <svg className="pz-seams" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true" style={{ opacity: assembled ? 1 : 0 }}>
+      <svg className="pz-seams" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true" style={{ opacity: home ? 1 : 0, transition: home ? 'opacity .8s ease 1.5s' : 'opacity .2s ease' }}>
         {pieces.map((p, i) => <path key={i} d={p.d} />)}
       </svg>
     </button>
@@ -77,8 +91,11 @@ export function CampusPuzzle() {
   const events = rows || [];
   const [idx, setIdx] = useState(0);
   const [week, setWeek] = useState(() => weekStart(new Date()));
-  const [assembled, setAssembled] = useState(false);
   const [dx, setDx] = useState(0);
+  const shown = useRef<{ ev: PuzzleEvent; color: string; idx: number } | null>(null);
+  const releaseDx = useRef(0);
+  const [dir, setDir] = useState<1 | -1>(1);
+  const [leaving, setLeaving] = useState<{ ev: PuzzleEvent; color: string; dir: 1 | -1; dx: number } | null>(null);
   const [snapPulse, setSnapPulse] = useState(false);
   const startX = useRef<number | null>(null); const moved = useRef(false);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -86,11 +103,16 @@ export function CampusPuzzle() {
 
   useEffect(() => { const el = stageRef.current; if (!el) return; const ro = new ResizeObserver(() => setStageW(Math.min(300, Math.max(200, el.clientWidth - 116)))); ro.observe(el); return () => ro.disconnect(); }, [rows]);
   const ev = events[idx] as PuzzleEvent | undefined;
-  // Re-assemble whenever the event changes.
+  // When the event changes: the old flyer breaks up and glides off the way we are travelling while the new one glides in behind it.
   useEffect(() => {
-    if (!ev) return; if (reduceMotion()) { setAssembled(true); return; }
-    setAssembled(false); const t = setTimeout(() => setAssembled(true), 250); return () => clearTimeout(t);
-  }, [ev?.id]);
+    if (!ev) return;
+    const prev = shown.current; const nextColor = eventColor(ev, byId, categories);
+    shown.current = { ev, color: nextColor, idx };
+    if (!prev || prev.ev.id === ev.id || reduceMotion()) return;
+    const d: 1 | -1 = idx >= prev.idx ? 1 : -1;
+    setDir(d); setLeaving({ ev: prev.ev, color: prev.color, dir: d, dx: releaseDx.current });
+    const t = setTimeout(() => setLeaving(null), 1100); return () => clearTimeout(t);
+  }, [ev?.id]); // eslint-disable-line
   useEffect(() => { if (ev) setWeek(weekStart(new Date(ev.starts_at))); }, [ev?.id]);
 
   const color = ev ? eventColor(ev, byId, categories) : '#1d4ed8';
@@ -101,7 +123,7 @@ export function CampusPuzzle() {
 
   const onDown = (e: any) => { if ((e.target as HTMLElement).closest('a,button:not(.pz-flyer)')) return; startX.current = e.clientX; moved.current = false; };
   const onMove = (e: any) => { if (startX.current === null) return; const d = e.clientX - startX.current; if (Math.abs(d) > 6) moved.current = true; setDx(d); };
-  const onUp = () => { if (startX.current === null) return; startX.current = null; if (dx < -60) go(idx + 1); else if (dx > 60) go(idx - 1); else setDx(0); };
+  const onUp = () => { if (startX.current === null) return; startX.current = null; releaseDx.current = dx; if (dx < -60) go(idx + 1); else if (dx > 60) go(idx - 1); else setDx(0); };
   const open = () => { if (moved.current) { moved.current = false; return; } if (ev) location.hash = `#/updates/events/${ev.id}`; };
   const snap = async () => {
     if (!ev) return;
@@ -156,11 +178,16 @@ export function CampusPuzzle() {
           </div>
 
           <div className="pz-stage" ref={stageRef} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onPointerLeave={onUp}>
-            <button className="pz-arrow" aria-label="Previous event" disabled={idx === 0} onClick={() => go(idx - 1)}><Icon name="arrowLeft" /></button>
-            {ev && <div className="pz-card" style={{ transform: `translateX(${dx}px) rotate(${dx / 28}deg)` }}>
-              <PuzzleFlyer ev={ev} color={color} width={stageW} maxHeight={Math.max(260, Math.min(340, innerHeight - 520))} assembled={assembled} onClick={open} />
+            <button className="pz-arrow" aria-label="Previous event" disabled={idx === 0} onClick={() => { releaseDx.current = 0; go(idx - 1); }}><Icon name="arrowLeft" /></button>
+            {ev && <div className="pz-cardwrap">
+              <div className="pz-card" style={{ transform: `translateX(${dx}px) rotate(${dx / 28}deg)` }}>
+                <PuzzleFlyer key={ev.id} ev={ev} color={color} width={stageW} maxHeight={Math.max(260, Math.min(340, innerHeight - 520))} dir={dir} onClick={open} />
+              </div>
+              {leaving && <div className="pz-card pz-leaving" style={{ transform: `translate(-50%, -50%) translateX(${leaving.dx}px)` }}>
+                <PuzzleFlyer key={`out-${leaving.ev.id}`} ev={leaving.ev} color={leaving.color} width={stageW} maxHeight={Math.max(260, Math.min(340, innerHeight - 520))} phase="out" dir={leaving.dir} />
+              </div>}
             </div>}
-            <button className="pz-arrow" aria-label="Next event" disabled={idx >= events.length - 1} onClick={() => go(idx + 1)}><Icon name="chevron" /></button>
+            <button className="pz-arrow" aria-label="Next event" disabled={idx >= events.length - 1} onClick={() => { releaseDx.current = 0; go(idx + 1); }}><Icon name="chevron" /></button>
           </div>
           <div className="pz-counter">{idx + 1} of {events.length} · swipe the flyer</div>
 
@@ -190,9 +217,7 @@ export function EventPass({ id }: { id: string }) {
   const { byId, categories, user, select, toast, locations } = useStore();
   const { rows, err } = useUpcomingEvents();
   const { saved, toggle } = useSavedEvents(user?.id);
-  const [assembled, setAssembled] = useState(false);
   const ev = rows?.find(r => r.id === id);
-  useEffect(() => { if (!ev) return; const t = setTimeout(() => setAssembled(true), reduceMotion() ? 0 : 60); return () => clearTimeout(t); }, [ev?.id]);
   if (err) return <div className="screen"><Notice kind="error">{err}</Notice></div>;
   if (!rows) return <div className="screen"><Loading /></div>;
   if (!ev) return <div className="screen"><a className="btn ghost small" href="#/updates/events"><Icon name="arrowLeft" />Campus Puzzle</a><Empty icon="event" title="Event not found">It may have ended or been removed.</Empty></div>;
@@ -203,7 +228,7 @@ export function EventPass({ id }: { id: string }) {
       <div className="pz-bg" aria-hidden="true"><div className="pz-bg-layer" style={{ opacity: 1, backgroundImage: u ? `url("${u}")` : `radial-gradient(120% 80% at 50% 30%, ${color}, #0b1220 80%)` }} /><div className="pz-bg-shade" /></div>
       <div className="pz-inner">
         <a className="pz-back" href="#/updates/events"><Icon name="arrowLeft" />Campus Puzzle</a>
-        <div className="pz-stage single"><PuzzleFlyer ev={ev} color={color} width={Math.min(320, innerWidth - 60)} assembled={assembled} onClick={() => u && window.open(u, '_blank', 'noopener')} /></div>
+        <div className="pz-stage single"><PuzzleFlyer ev={ev} color={color} width={Math.min(320, innerWidth - 60)} onClick={() => u && window.open(u, '_blank', 'noopener')} /></div>
         <div className="pz-info glass-dark">
           <div className="pz-info-top">
             <div className="pz-date" style={{ background: color }}><span>{WD[(s.getDay() + 6) % 7].toUpperCase()}</span><b>{s.getDate()}</b></div>
