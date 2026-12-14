@@ -738,12 +738,24 @@ function EventsAdmin() {
     try { const p = await prepareFlyer(f); setFlyer(p); setDropFlyer(false); setE((cur: any) => ({ ...cur, accent: cur?.accent || p.palette[0] || null })); }
     catch (x: any) { toast(x.message, 'error'); }
   };
+  // One tap: pick an image and it is saved as this event's flyer straight away (colour picked from it).
+  const [quickId, setQuickId] = useState<string | null>(null);
+  const quickFlyer = async (r: any, f: File | undefined) => {
+    if (!f) return; setQuickId(r.id);
+    try {
+      const p = await prepareFlyer(f);
+      await db('event_flyers', 'on_conflict=event_id', { method: 'POST', body: { event_id: r.id, mime: p.mime, data: p.data, width: p.width, height: p.height }, prefer: 'resolution=merge-duplicates,return=minimal' });
+      await db('events', `id=eq.${r.id}`, { method: 'PATCH', body: { flyer_version: Math.floor(Date.now() / 1000), ...(r.accent ? {} : { accent: p.palette[0] || null }) }, prefer: 'return=minimal' });
+      toast('Flyer added'); load();
+    } catch (x: any) { toast(`Flyer not saved: ${x.message}`, 'error'); } finally { setQuickId(null); }
+  };
   const save = async () => {
     const body: any = { title: e.title?.trim(), description: blank(e.description || ''), starts_at: e.starts ? new Date(e.starts).toISOString() : null, ends_at: e.ends ? new Date(e.ends).toISOString() : null,
       location_id: e.location_id || null, venue_text: e.location_id ? null : blank(e.venue_text || ''), organiser: blank(e.organiser || ''), category: e.category || 'general',
       source_label: e.source_label?.trim(), source_url: blank(e.source_url || ''), status: e.status || 'draft' };
     if (FEATURES.campusPuzzle) Object.assign(body, { accent: e.accent || null, ticket_url: blank(e.ticket_url || ''), ticket_note: blank(e.ticket_note || ''), price_note: blank(e.price_note || '') });
-    if (!body.title || !body.starts_at || !body.source_label) return toast('Title, start time and source are required', 'error');
+    if (!body.source_label) body.source_label = `${APP_NAME} admin`;
+    if (!body.title || !body.starts_at) return toast('Add a title and a start time', 'error');
     if (body.ticket_url && !/^https:\/\//i.test(body.ticket_url)) return toast('The ticket link must start with https://', 'error');
     setBusy(true);
     try {
@@ -795,7 +807,7 @@ function EventsAdmin() {
         <div className="row"><button className="btn primary" onClick={save} disabled={busy}>{busy ? <span className="spinner" /> : null}Save</button><button className="btn ghost" onClick={() => edit(null)}>Cancel</button></div></div>}
       {err && <Notice kind="error">{err}</Notice>}{!rows && !err && <Loading />}
       {rows?.length === 0 && <Empty icon="event" title="No events yet" />}
-      <div className="list">{rows?.map(r => <div key={r.id} className="card row"><div style={{ flex: 1, minWidth: 0 }}><b>{r.title}</b><div className="sub">{new Date(r.starts_at).toLocaleString()} · {(r.location_id && byId.get(r.location_id)?.name) || r.venue_text || 'no venue'} · <b>{r.status}</b></div></div><button className="btn small" onClick={() => edit(r)}><Icon name="edit" /></button>
+      <div className="list">{rows?.map(r => <div key={r.id} className="card row">{FEATURES.campusPuzzle && (flyerUrl(r) ? <img src={flyerUrl(r)!} alt="" style={{ width: 44, height: 56, objectFit: 'cover', borderRadius: 8, flex: 'none' }} /> : <div aria-hidden="true" style={{ width: 44, height: 56, borderRadius: 8, flex: 'none', border: '2px dashed var(--line)' }} />)}<div style={{ flex: 1, minWidth: 0 }}><b>{r.title}</b><div className="sub">{new Date(r.starts_at).toLocaleString()} · {(r.location_id && byId.get(r.location_id)?.name) || r.venue_text || 'no venue'} · <b>{r.status}</b></div></div>{FEATURES.campusPuzzle && <label className="btn small primary" aria-label={`${flyerUrl(r) ? 'Replace' : 'Add'} flyer for ${r.title}`} style={{ cursor: 'pointer' }}>{quickId === r.id ? <span className="spinner" /> : <Icon name="plus" />}{flyerUrl(r) ? 'Replace flyer' : 'Add flyer'}<input type="file" accept="image/*" hidden onChange={x => { quickFlyer(r, x.target.files?.[0]); x.target.value = ''; }} /></label>}<button className="btn small" onClick={() => edit(r)}><Icon name="edit" /></button>
         <button className="btn small" onClick={async () => { if (confirm('Delete this event?')) { await db('events', `id=eq.${r.id}`, { method: 'DELETE', prefer: 'return=minimal' }).catch(x => toast(x.message, 'error')); load(); } }}><Icon name="trash" /></button></div>)}</div>
     </>
   );
