@@ -136,7 +136,8 @@ function Shell() {
       {top === 'follow' && <Suspense fallback={null}><Follow mapApi={mapApi} token={seg[1] || ''} /></Suspense>}
       {page && <Suspense fallback={<div className="screen"><span className="spinner" /></div>}><div className="page" key={top}>{page}</div></Suspense>}
       {!(navigating && top === 'navigate') && top !== 'welcome' && (
-        <nav className="bottom-nav glass" aria-label="Main">
+        <nav className={`bottom-nav glass ${top === 'updates' && seg[1] === 'events' && FEATURES.campusPuzzle ? 'on-dark' : ''}`} aria-label="Main" style={{ ['--i' as any]: Math.max(0, TABS.findIndex(t => t[0] === activeTab)) }}>
+          <span className="nav-glow" aria-hidden="true" />
           {TABS.map(([k, label, icon]) => (
             <a key={k} href={`#/${k}`} aria-current={activeTab === k ? 'page' : undefined}>
               <span className="nav-ic"><Icon name={icon} /></span><span>{label}</span>
