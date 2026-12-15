@@ -768,7 +768,7 @@ function EventsAdmin() {
     } catch (x: any) { toast(`Flyer not saved: ${x.message}`, 'error'); } finally { setQuickId(null); }
   };
   const save = async () => {
-    const body: any = { title: e.title?.trim(), description: blank(e.description || ''), starts_at: e.starts ? new Date(e.starts).toISOString() : null, ends_at: e.ends ? new Date(e.ends).toISOString() : null,
+    const body: any = { title: e.title?.trim(), description: blank(e.description || ''), starts_at: e.starts !== undefined ? (e.starts ? new Date(e.starts).toISOString() : null) : e.starts_at ?? null, ends_at: e.ends !== undefined ? (e.ends ? new Date(e.ends).toISOString() : null) : e.ends_at ?? null,
       location_id: e.location_id || null, venue_text: e.location_id ? null : blank(e.venue_text || ''), organiser: blank(e.organiser || ''), category: e.category || 'general',
       source_label: e.source_label?.trim(), source_url: blank(e.source_url || ''), status: e.status || 'draft' };
     if (FEATURES.campusPuzzle) Object.assign(body, { accent: e.accent || null, ticket_url: blank(e.ticket_url || ''), ticket_note: blank(e.ticket_note || ''), price_note: blank(e.price_note || '') });
