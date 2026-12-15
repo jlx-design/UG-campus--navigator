@@ -20,7 +20,7 @@ interface Store {
   byId: Map<string, Location>;
   selectedId: string | null; select: (id: string | null) => void;
   roomFocus: RoomHit | null; setRoomFocus: (r: RoomHit | null) => void;
-  geo: GeoState; startGeo: () => void; stopGeo: () => void;
+  geo: GeoState; startGeo: (force?: boolean) => void; stopGeo: () => void;
   reaskOpen: boolean; setReaskOpen: (v: boolean) => void;
   route: RouteResult | null; setRoute: (r: RouteResult | null) => void;
   destId: string | null; setDestId: (id: string | null) => void;
@@ -194,9 +194,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   // ── Geolocation (only when a feature needs it) ──
   const hadFixRef = useRef(false); const pausedRef = useRef(false);
-  const startGeo = useCallback(() => {
+  const startGeo = useCallback((force?: boolean) => {
     if (!('geolocation' in navigator)) { setGeo({ status: 'unavailable', message: 'This browser does not support location.' }); return; }
-    if (watchRef.current !== null) return;
+    // A tap on the locate button restarts a watch that never produced a fix (iPhone can leave one hanging without asking).
+    if (watchRef.current !== null) { if (force !== true) return; navigator.geolocation.clearWatch(watchRef.current); watchRef.current = null; }
     setGeo(g => (g.status === 'ok' ? g : { status: 'requesting' }));
     watchRef.current = navigator.geolocation.watchPosition(
       p => { hadFixRef.current = true; pausedRef.current = false; setGeo({ status: 'ok', pos: [p.coords.latitude, p.coords.longitude], accuracy: p.coords.accuracy, at: p.timestamp, heading: p.coords.heading ?? null }); },

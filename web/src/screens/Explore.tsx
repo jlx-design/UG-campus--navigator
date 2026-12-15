@@ -68,7 +68,7 @@ export function ExploreOverlay({ mapApi, filter, setFilter }: { mapApi: React.Mu
 
   const allowLoc = useAskLocation();
   const locate = () => {
-    setLocating(true); if (geo.status === 'denied') { allowLoc.ask(); return; } startGeo();
+    setLocating(true); if (geo.status === 'denied') { allowLoc.ask(); return; } startGeo(geo.status !== 'ok');
     if (geo.status === 'ok') { mapApi.current?.flyTo(geo.pos, 17); setLocating(false); }
   };
   React.useEffect(() => { if (locating && geo.status === 'ok') { mapApi.current?.flyTo(geo.pos, 17); setLocating(false); } if (geo.status === 'denied' || geo.status === 'unavailable') setLocating(false); }, [geo, locating]);
