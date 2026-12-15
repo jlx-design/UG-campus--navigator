@@ -1073,3 +1073,13 @@ html, body { overflow: hidden; overscroll-behavior: none; }
   display: inline-flex; align-items: center; justify-content: center; font-size: .68rem; font-weight: 800;
   font-variant-numeric: tabular-nums; border-width: 2px; top: 2px; right: calc(50% - 28px);
 }
+
+/* Map category chips: the chosen chip was white text on white glass */
+.chips .chip.glass[aria-pressed="true"] {
+  background: var(--accent); color: var(--on-accent); border-color: transparent;
+  -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.chips .chip.glass[aria-pressed="true"] svg { color: var(--on-accent); }
+.chips .chip.glass:not([aria-pressed="true"]) { background: var(--glass-strong); color: var(--text); }
+/* Blur inside a scrolling row shows up on iPhone as a pale box behind the chips; the chips are solid enough without it. */
+.chips .chip.glass { -webkit-backdrop-filter: none; backdrop-filter: none; }
