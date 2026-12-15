@@ -161,7 +161,12 @@
       "label": "Korle Bu",
       "anchor": "Korle[ -]?Bu Teaching Hospital",
       "halfLat": 0.009,
-      "halfLng": 0.01
+      "halfLng": 0.01,
+      "center": [
+        5.537833,
+        -0.227408
+      ],
+      "zoom": 16
     }
   ]
 }

@@ -34,5 +34,5 @@ export const FEATURES = {
 };
 
 /** A campus can have more than one site (UG: Legon and Korle Bu). One site means no switch is shown. */
-export interface Site { id: string; label: string; anchor?: string; halfLat?: number; halfLng?: number }
+export interface Site { id: string; label: string; anchor?: string; halfLat?: number; halfLng?: number; center?: [number, number]; zoom?: number }
 export const SITES: Site[] = ((CAMPUS as any).sites as Site[] | undefined) ?? [];

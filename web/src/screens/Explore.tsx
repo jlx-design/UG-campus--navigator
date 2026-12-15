@@ -72,11 +72,11 @@ export function ExploreOverlay({ mapApi, filter, setFilter, siteId, setSiteId }:
   const goSite = (id: string) => {
     setSiteId(id); setFilter(null);
     if (id === (SITES[0]?.id || 'main')) { mapApi.current?.home(); return; }
+    const st = SITES.find(x => x.id === id);
     const pts = locations.filter(l => (l.site || 'main') === id);
-    if (!pts.length) return;
-    // The middle of the places we actually hold for that site (nothing is guessed).
-    const lat = pts.reduce((a, l) => a + l.lat, 0) / pts.length, lng = pts.reduce((a, l) => a + l.lng, 0) / pts.length;
-    mapApi.current?.flyTo([lat, lng], 16.3);
+    // Prefer the middle of the places we hold; otherwise the site's sourced centre point (Korle-Bu Teaching Hospital, per Wikipedia/DBpedia).
+    if (pts.length) { mapApi.current?.flyTo([pts.reduce((a, l) => a + l.lat, 0) / pts.length, pts.reduce((a, l) => a + l.lng, 0) / pts.length], 16.3); return; }
+    if (st?.center) mapApi.current?.flyTo(st.center, st.zoom || 16);
   };
   const allowLoc = useAskLocation();
   const locate = () => {
