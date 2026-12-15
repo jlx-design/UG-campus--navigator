@@ -1,7 +1,7 @@
 // UG Campus Navigator service worker.
 // Caches the static app shell, the pinned map library, and campus map tiles (for offline use).
 // API, auth, routing and AI requests always go to the network and are never cached.
-const VERSION = 'mxoe6ufr';
+const VERSION = 'mxoqfsi0';
 const SHELL = `ugnav-uhas-shell-${VERSION}`;
 // Paths are relative to the SW's own location, so the app works at a domain root or under a sub-path (GitHub Pages).
 const BASE = new URL('./', self.location).pathname;
@@ -61,6 +61,21 @@ self.addEventListener('fetch', e => {
     const hit = await c.match(req);
     if (hit) return hit;
     try { const r = await fetch(req); if (r.ok) c.put(req, r.clone()); return r; } catch (err) { return hit || Response.error(); }
+  }));
+});
+
+// ── Event flyers: each flyer URL carries its version, so a saved copy never goes stale. Cache-first = instant after the first load.
+const FLYER_CACHE = 'ugnav-uhas-flyers-v1';
+self.addEventListener('fetch', e => {
+  const req = e.request; if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (!/\/flyer\/[0-9a-f-]{36}$/i.test(url.pathname) || !url.searchParams.has('v')) return;
+  e.respondWith(caches.open(FLYER_CACHE).then(async c => {
+    const hit = await c.match(req);
+    if (hit) return hit;
+    const r = await fetch(req);
+    if (r.ok || r.type === 'opaque') { c.put(req, r.clone()).then(() => c.keys()).then(ks => { if (ks.length > 24) c.delete(ks[0]); }).catch(() => {}); }
+    return r;
   }));
 });
 
