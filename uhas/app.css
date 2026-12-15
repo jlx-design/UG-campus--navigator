@@ -2070,3 +2070,9 @@ html, body { overflow: hidden; overscroll-behavior: none; }
    shadows leaves a hard edge: keep chips unblurred and give the row room for their shadows. */
 .chips .chip.glass:not([aria-pressed="true"]) { background: var(--glass-strong); color: var(--text); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 2px 8px rgb(15 23 42 / .14); }
 .map-overlay-top .chips { padding: 8px 12px 18px; margin: -8px -12px -18px; }
+
+/* Start / end pickers: stack on phones so neither runs into the other; always fit their box. */
+.dt-pair { display: grid; grid-template-columns: 1fr; gap: 0 12px; }
+@media (min-width: 640px) { .dt-pair { grid-template-columns: 1fr 1fr; } }
+.dt-pair .field { min-width: 0; }
+.dt-pair input[type="datetime-local"] { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; text-align: left; }
