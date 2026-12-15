@@ -106,6 +106,17 @@ function LocationsAdmin() {
     try { await db('locations', `id=eq.${l.id}`, { method: 'PATCH', body: { verification: 'verified', last_verified_at: new Date().toISOString() }, prefer: 'return=minimal' }); toast(`${l.name} marked verified`); load(); reloadLocations(); }
     catch (e: any) { toast(e.message, 'error'); }
   };
+  const [verifyingAll, setVerifyingAll] = useState(false);
+  const verifyAll = async () => {
+    const n = rows?.length || 0; if (!n) return;
+    if (!confirm(`Mark all ${n} places in this list as verified?\n\nOnly do this if you have checked them.`)) return;
+    setVerifyingAll(true);
+    try {
+      const nameFilter = q.trim().length >= 2 ? `&name=ilike.*${encodeURIComponent(q.trim())}*` : '';
+      await db('locations', `verification=neq.verified${nameFilter}`, { method: 'PATCH', body: { verification: 'verified', last_verified_at: new Date().toISOString() }, prefer: 'return=minimal' });
+      toast(`${n} places marked verified`); load(); reloadLocations();
+    } catch (e: any) { toast(e.message, 'error'); } finally { setVerifyingAll(false); }
+  };
   const runImport = async () => {
     setImporting(true);
     try { const r = await importOsm(); toast(`OpenStreetMap import: ${r.inserted} new, ${r.updated} updated`); load(); reloadLocations(); }
@@ -119,6 +130,7 @@ function LocationsAdmin() {
         <input className="input" style={{ width: 200 }} placeholder="Filter by name" value={q} onChange={e => setQ(e.target.value)} />
         <span className="spacer" />
         <button className="btn" onClick={() => setEdit({ verification: 'verified', is_published: true, alt_names: [], category: 'academic', source_label: '' })}><Icon name="plus" />Add place</button>
+        {role === 'admin' && filter !== 'verified' && (rows?.length || 0) > 0 && <button className="btn primary" onClick={verifyAll} disabled={verifyingAll}>{verifyingAll ? <span className="spinner" /> : <Icon name="check" />}Verify all ({rows?.length})</button>}
         {role === 'admin' && <button className="btn" onClick={runImport} disabled={importing}>{importing ? <span className="spinner" /> : <Icon name="refresh" />}Import from OpenStreetMap</button>}
       </div>
       <p className="hint">OpenStreetMap imports arrive as “unverified”. Verify a place only after checking it on the ground or against an official {CAMPUS.short} source. Imports never overwrite verified records.</p>
