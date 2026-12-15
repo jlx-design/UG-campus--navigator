@@ -789,10 +789,10 @@ function EventsAdmin() {
   };
   return (
     <>
-      <button className="btn" style={{ marginBottom: 12 }} onClick={() => edit({ category: 'general', status: 'draft' })}><Icon name="plus" />New event</button>
+      <button className="btn" style={{ marginBottom: 12 }} onClick={() => edit({ category: 'general', status: 'published' })}><Icon name="plus" />New event</button>
       {e && <div className="card" style={{ marginBottom: 12 }}>
         <Input label="Title" value={e.title || ''} onChange={x => setE({ ...e, title: x.target.value })} />
-        <div className="row wrap"><Input label="Starts" type="datetime-local" value={e.starts ?? local(e.starts_at)} onChange={x => setE({ ...e, starts: x.target.value })} /><Input label="Ends (optional)" type="datetime-local" value={e.ends ?? local(e.ends_at)} onChange={x => setE({ ...e, ends: x.target.value })} /></div>
+        <div className="dt-pair"><Input label="Starts" type="datetime-local" value={e.starts ?? local(e.starts_at)} onChange={x => setE({ ...e, starts: x.target.value })} /><Input label="Ends (optional)" type="datetime-local" value={e.ends ?? local(e.ends_at)} onChange={x => setE({ ...e, ends: x.target.value })} /></div>
         <div className="row wrap"><div className="field"><label>Category</label><select className="input" value={e.category} onChange={x => setE({ ...e, category: x.target.value })}>{Object.entries(EVENT_CATS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div><Input label="Organiser" value={e.organiser || ''} onChange={x => setE({ ...e, organiser: x.target.value })} /></div>
         <PlacePick value={e.location_id || null} onChange={id => setE({ ...e, location_id: id })} label="Venue (from directory)" />
         {!e.location_id && <Input label="…or venue text" value={e.venue_text || ''} onChange={x => setE({ ...e, venue_text: x.target.value })} />}
