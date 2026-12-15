@@ -99,6 +99,7 @@ function Shell() {
   const isMap = top === 'map' || top === 'explore' || top === 'navigate' || top === 'follow';
   const mapApi = useRef<MapApi | null>(null);
   const [filter, setFilter] = useState<string | null>(null);
+  const [siteId, setSiteId] = useState<string>('main');
   const { toastMsg, navigating, selectedId, byId, categories } = useStore();
   // Destination colour: on the map, the selected place lends the app its colour. Navigate sets its own
   // (deepening as you walk); every other screen fades back to the person's accent.
@@ -132,9 +133,9 @@ function Shell() {
   return (
     <div className={`app ${isMap ? 'on-map' : ''}`}>
       {!online && <div className="offline-bar" role="status">Offline — saved screens work; maps, search, routes and AI need a connection.</div>}
-      <MapView visible={isMap} apiRef={mapApi} filter={top === 'map' || top === 'explore' ? filter : null} />
+      <MapView visible={isMap} apiRef={mapApi} filter={top === 'map' || top === 'explore' ? filter : null} site={siteId} />
       {FEATURES.placeColors && <div className="place-wash" aria-hidden="true" />}
-      {(top === 'map' || top === 'explore') && <ExploreOverlay mapApi={mapApi} filter={filter} setFilter={setFilter} />}
+      {(top === 'map' || top === 'explore') && <ExploreOverlay mapApi={mapApi} filter={filter} setFilter={setFilter} siteId={siteId} setSiteId={setSiteId} />}
       {top === 'navigate' && <NavigateOverlay mapApi={mapApi} />}
       {top === 'follow' && <Suspense fallback={null}><Follow mapApi={mapApi} token={seg[1] || ''} /></Suspense>}
       {page && <Suspense fallback={<div className="screen"><span className="spinner" /></div>}><div className="page" key={top}>{page}</div></Suspense>}

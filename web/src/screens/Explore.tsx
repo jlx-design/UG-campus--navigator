@@ -49,7 +49,7 @@ function LayersPanel({ mapApi, onClose }: { mapApi: React.MutableRefObject<MapAp
   );
 }
 
-export function ExploreOverlay({ mapApi, filter, setFilter }: { mapApi: React.MutableRefObject<MapApi | null>; filter: string | null; setFilter: (f: string | null) => void }) {
+export function ExploreOverlay({ mapApi, filter, setFilter, siteId, setSiteId }: { mapApi: React.MutableRefObject<MapApi | null>; filter: string | null; setFilter: (f: string | null) => void; siteId: string; setSiteId: (s: string) => void }) {
   const { categories, locations, locState, locError, reloadLocations, selectedId, select, byId, geo, startGeo, saved, toggleSaved, goDirections, setPin, role, toast, shuttles, showShuttles, trackedBus } = useStore();
   const liveBuses = shuttles.filter(p => Date.now() - new Date(p.recorded_at || p.updated_at).getTime() < 45000).length;
   const [importing, setImporting] = useState(false);
@@ -61,18 +61,19 @@ export function ExploreOverlay({ mapApi, filter, setFilter }: { mapApi: React.Mu
     catch (e: any) { toast(e.message, 'error'); } finally { setImporting(false); }
   };
   const sel = selectedId ? byId.get(selectedId) : null;
-  const usedCats = categories.filter(c => locations.some(l => l.category === c.slug));
+  const siteLocs = SITES.length > 1 ? locations.filter(l => (l.site || 'main') === siteId) : locations;
+  const siteLabel = SITES.find(x => x.id === siteId)?.label || '';
+  const usedCats = categories.filter(c => siteLocs.some(l => l.category === c.slug));
   const [locating, setLocating] = useState(false);
   const [layers, setLayers] = useState(false);
   const [bearing, setBearing] = useState(0);
   React.useEffect(() => { const t = setInterval(() => setBearing(mapApi.current?.bearing() ?? 0), 400); return () => clearInterval(t); }, []);
 
-  const [siteId, setSiteId] = useState(SITES[0]?.id || 'main');
   const goSite = (id: string) => {
-    setSiteId(id);
+    setSiteId(id); setFilter(null);
     if (id === (SITES[0]?.id || 'main')) { mapApi.current?.home(); return; }
     const pts = locations.filter(l => (l.site || 'main') === id);
-    if (!pts.length) { toast(`No ${SITES.find(x => x.id === id)?.label} places in the directory yet.`, 'error'); return; }
+    if (!pts.length) return;
     // The middle of the places we actually hold for that site (nothing is guessed).
     const lat = pts.reduce((a, l) => a + l.lat, 0) / pts.length, lng = pts.reduce((a, l) => a + l.lng, 0) / pts.length;
     mapApi.current?.flyTo([lat, lng], 16.3);
@@ -105,6 +106,7 @@ export function ExploreOverlay({ mapApi, filter, setFilter }: { mapApi: React.Mu
             {SITES.map(st => <button key={st.id} role="tab" aria-selected={siteId === st.id} onClick={() => goSite(st.id)}>{st.label}</button>)}
           </div>
         )}
+        {SITES.length > 1 && locState === 'ready' && siteLocs.length === 0 && <MapNote icon="pin" text={`No ${siteLabel} places are listed yet.${(role === 'admin') ? ' Import them in Admin → Places.' : ' They are being added.'}`} action={role === 'admin' ? <a className="note-btn" href="#/admin/places">Open Admin</a> : undefined} />}
         {showShuttles && liveBuses > 0 && !trackedBus && !sel && <a className="map-live-chip glass" href="#/shuttles"><span className="pulse" /><Icon name="bus" />{liveBuses} {liveBuses === 1 ? 'shuttle' : 'shuttles'} live</a>}
         {locState === 'error' && <MapNote kind="error" text={`Couldn't load campus places. ${locError || ''}`} action={<button className="note-btn" onClick={reloadLocations}>Retry</button>} />}
         {locState === 'ready' && locations.length === 0 && !hintClosed && <MapNote icon="pin" text="No places listed yet. Press and hold the map to get directions to any spot."

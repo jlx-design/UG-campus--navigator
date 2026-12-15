@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CAMPUS, CAMPUS_BOUNDS, CAMPUS_CENTER, CAMPUS_ZOOM, CONFIG, MAX_BOUNDS } from '../config';
+import { CAMPUS, CAMPUS_BOUNDS, CAMPUS_CENTER, CAMPUS_ZOOM, CONFIG, MAX_BOUNDS, SITES } from '../config';
 import { useStore } from '../store';
 import { resolvedMapStyle } from '../theme';
 import { iconSvgString } from './Icon';
@@ -44,7 +44,7 @@ function circle([lat, lng]: LatLng, r: number) {
   return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [pts] }, properties: {} };
 }
 
-export function MapView({ visible, apiRef, filter }: { visible: boolean; apiRef: React.MutableRefObject<MapApi | null>; filter: string | null }) {
+export function MapView({ visible, apiRef, filter, site }: { visible: boolean; apiRef: React.MutableRefObject<MapApi | null>; filter: string | null; site?: string }) {
   const s = useStore();
   const { locations, selectedId, select, geo, route, navigating, pickingOrigin, setPickingOrigin, origin, setOrigin, destId, byId, prefs, shuttles, shuttleRoutes, showShuttles, shuttleStops, shuttleTrail, trackedBus, setTrackedBus } = s;
   const followBusRef = useRef(true);
@@ -180,10 +180,10 @@ export function MapView({ visible, apiRef, filter }: { visible: boolean; apiRef:
   // ── Data → sources ──
   useEffect(() => {
     const m = map.current; const src = m?.getSource('ug-places'); if (!src) return;
-    const shown = navigating ? locations.filter(l => l.id === destId) : locations.filter(l => !filter || l.category === filter || l.id === selectedId);
+    const shown = navigating ? locations.filter(l => l.id === destId) : locations.filter(l => (SITES.length < 2 || !site || (l.site || 'main') === site || l.id === selectedId) && (!filter || l.category === filter || l.id === selectedId));
     src.setData({ type: 'FeatureCollection', features: shown.map(l => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [l.lng, l.lat] },
       properties: { id: l.id, name: l.name, color: CAT_COLORS[l.category] || CAT_COLORS.other, verified: l.verification === 'verified' } })) });
-  }, [locations, filter, navigating, destId, selectedId, ready]);
+  }, [locations, filter, site, navigating, destId, selectedId, ready]);
 
   useEffect(() => {
     const m = map.current; const src = m?.getSource('ug-route'); if (!src) return;
