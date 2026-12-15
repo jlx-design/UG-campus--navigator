@@ -8,12 +8,13 @@ interface Share { sharer_name: string | null; dest_name: string | null; dest_lat
 const ago = (iso: string) => { const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000)); return s < 60 ? `${s}s ago` : `${Math.round(s / 60)} min ago`; };
 
 /** "Walk with me" viewer: shows a friend's live position from a share link. Read-only, time-limited. */
+import { playChime } from '../lib/sound';
 export function FollowOverlay({ mapApi, token }: { mapApi: React.MutableRefObject<MapApi | null>; token: string }) {
   const [s, setS] = useState<Share | null>(null); const [err, setErr] = useState(''); const first = useRef(true); const [, tick] = useState(0);
   useEffect(() => {
     let stop = false;
     const poll = async () => {
-      try { const r = await rpc<Share[]>('get_live_share', { p_token: token }); if (stop) return; if (!r.length) { setErr('This trip link is not valid.'); return; } setS(r[0]); setErr(''); }
+      try { const r = await rpc<Share[]>('get_live_share', { p_token: token }); if (stop) return; if (!r.length) { setErr('This trip link is not valid.'); return; } setS(prev => { const st = r[0].status; if (prev && prev.status !== st && (st === 'arrived' || st === 'stopped')) playChime(); return r[0]; }); setErr(''); }
       catch (e: any) { if (!stop) setErr(e.message); }
     };
     poll(); const i = setInterval(poll, 5000); const t = setInterval(() => tick(n => n + 1), 5000);

@@ -64,6 +64,21 @@ self.addEventListener('fetch', e => {
   }));
 });
 
+// ── Event flyers: each flyer URL carries its version, so a saved copy never goes stale. Cache-first = instant after the first load.
+const FLYER_CACHE = 'ugnav-flyers-v1';
+self.addEventListener('fetch', e => {
+  const req = e.request; if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (!/\/flyer\/[0-9a-f-]{36}$/i.test(url.pathname) || !url.searchParams.has('v')) return;
+  e.respondWith(caches.open(FLYER_CACHE).then(async c => {
+    const hit = await c.match(req);
+    if (hit) return hit;
+    const r = await fetch(req);
+    if (r.ok || r.type === 'opaque') { c.put(req, r.clone()).then(() => c.keys()).then(ks => { if (ks.length > 24) c.delete(ks[0]); }).catch(() => {}); }
+    return r;
+  }));
+});
+
 // ── Push notifications (class & exam reminders, announcements)
 self.addEventListener('push', e => {
   let m = {}; try { m = e.data ? e.data.json() : {}; } catch (_) { m = { title: 'Campus update', body: e.data && e.data.text() }; }

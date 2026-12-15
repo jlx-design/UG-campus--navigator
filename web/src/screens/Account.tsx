@@ -10,6 +10,7 @@ import { deleteAccount, requestPasswordReset, resendCode, resetPassword, signIn,
 import { ACCENTS, type Prefs } from '../theme';
 import { Icon } from '../components/Icon';
 import { BackLink, Empty, Notice, VerificationTag, go } from '../components/common';
+import { playChime, useSoundPref } from '../lib/sound';
 
 function Field({ label, hint, ...p }: { label: string; hint?: string } & React.InputHTMLAttributes<HTMLInputElement>) {
   const id = React.useId();
@@ -140,6 +141,7 @@ export function ResetPassword({ token, error }: { token: string | null; error?: 
 
 export function Appearance() {
   const { prefs, setPrefs } = useStore();
+  const [soundOn, setSoundOn] = useSoundPref();
   const P = <K extends keyof Prefs>(k: K, v: Prefs[K]) => setPrefs({ [k]: v } as Partial<Prefs>);
   const isPreset = ACCENTS.some(a => a.hex.toLowerCase() === prefs.accent.toLowerCase());
   return (
@@ -170,6 +172,7 @@ export function Appearance() {
         <div className="pref-row"><span>Text size</span><div className="seg">{([[0.9, 'S'], [1, 'M'], [1.1, 'L'], [1.2, 'XL']] as const).map(([k, l]) => <button key={l} aria-pressed={prefs.textScale === k} onClick={() => P('textScale', k)}>{l}</button>)}</div></div>
         <div className="pref-row"><span>Map style</span><div className="seg">{([['auto', 'Auto'], ['streets', 'Streets'], ['satellite', 'Satellite'], ['dark', 'Night']] as const).map(([k, l]) => <button key={k} aria-pressed={prefs.mapStyle === k} onClick={() => P('mapStyle', k)}>{l}</button>)}</div></div>
         <label className="toggle-row"><span>3D buildings</span><input type="checkbox" role="switch" checked={prefs.buildings3d} onChange={e => P('buildings3d', e.target.checked)} /></label>
+        <label className="toggle-row"><span>Notification sound</span><input type="checkbox" role="switch" checked={soundOn} onChange={e => { setSoundOn(e.target.checked); if (e.target.checked) playChime(true); }} /></label>
         <label className="toggle-row"><span>Reduce motion</span><input type="checkbox" role="switch" checked={prefs.reduceMotion} onChange={e => P('reduceMotion', e.target.checked)} /></label>
       </div>
       <button className="btn ghost" style={{ marginTop: 12 }} onClick={() => setPrefs({ mode: 'system', accent: ACCENTS[0].hex, surface: 'glass', radius: 'round', textScale: 1, mapStyle: 'auto', buildings3d: true, reduceMotion: false })}>Reset to default</button>

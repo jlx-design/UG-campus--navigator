@@ -25,7 +25,19 @@ export function eventColor(e: PuzzleEvent, byId: Map<string, Location>, categori
 }
 
 /** Upcoming published or cancelled events (from 6 hours ago), soonest first. */
-let cachedEvents: PuzzleEvent[] | null = null;
+const EV_KEY = 'ugnav.events.v1';
+const readSaved = (): PuzzleEvent[] | null => { try { const r = JSON.parse(localStorage.getItem(EV_KEY) || 'null'); return Array.isArray(r) ? r : null; } catch { return null; } };
+// The last list we saw is kept on the device, so on the next open the flyers start loading before the network even answers.
+let cachedEvents: PuzzleEvent[] | null = readSaved();
+let warmed = false;
+/** Download flyers nearest-first, two at a time, so the one you'll see first isn't queued behind the others. */
+function warmFlyers(rows: PuzzleEvent[]) {
+  const urls = rows.filter(e => e.flyer_version && new Date(e.ends_at || e.starts_at).getTime() >= Date.now() - 6 * 3600e3).slice(0, 6).map(e => flyerUrl(e) as string);
+  let i = 0;
+  const next = () => { if (i >= urls.length) return; const im = new Image(); im.decoding = 'async'; const go = () => next(); im.onload = go; im.onerror = go; im.src = urls[i++]; };
+  next(); next();
+}
+export function warmSavedFlyers() { if (warmed || !cachedEvents) return; warmed = true; warmFlyers(cachedEvents); }
 let inflight: Promise<PuzzleEvent[]> | null = null;
 /** Fetch the upcoming events once, remember them, and start downloading their flyers so the puzzle opens with them ready. */
 export function prefetchEvents(): Promise<PuzzleEvent[]> {
@@ -34,7 +46,8 @@ export function prefetchEvents(): Promise<PuzzleEvent[]> {
   inflight = db<PuzzleEvent[]>('events', `select=*&status=neq.draft&or=(ends_at.gte.${since},and(ends_at.is.null,starts_at.gte.${since}))&order=starts_at.asc&limit=200`)
     .then(r => {
       cachedEvents = r;
-      r.filter(e => e.flyer_version).slice(0, 6).forEach(e => { const im = new Image(); im.decoding = 'async'; im.src = flyerUrl(e) as string; });
+      try { localStorage.setItem(EV_KEY, JSON.stringify(r)); } catch { /* storage full or blocked: fine */ }
+      if (!warmed) { warmed = true; warmFlyers(r); }
       return r;
     })
     .finally(() => { inflight = null; });
