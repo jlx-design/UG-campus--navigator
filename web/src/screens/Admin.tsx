@@ -747,7 +747,10 @@ function EventsAdmin() {
   const [e, setE] = useState<any | null>(null);
   const local = (iso: string | null) => { if (!iso) return ''; const d = new Date(iso); const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
   const [flyer, setFlyer] = useState<PreparedFlyer | null>(null); const [dropFlyer, setDropFlyer] = useState(false); const [busy, setBusy] = useState(false);
+  const formRef = React.useRef<HTMLDivElement>(null);
   const edit = (x: any) => { setE(x); setFlyer(null); setDropFlyer(false); };
+  // The form sits above the list; bring it into view when an event is opened from further down.
+  React.useEffect(() => { if (e) requestAnimationFrame(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }, [e?.id, !!e]);
   const pickFlyer = async (f: File | undefined) => {
     if (!f) return;
     try { const p = await prepareFlyer(f); setFlyer(p); setDropFlyer(false); setE((cur: any) => ({ ...cur, accent: cur?.accent || p.palette[0] || null })); }
@@ -790,7 +793,7 @@ function EventsAdmin() {
   return (
     <>
       <button className="btn" style={{ marginBottom: 12 }} onClick={() => edit({ category: 'general', status: 'published' })}><Icon name="plus" />New event</button>
-      {e && <div className="card" style={{ marginBottom: 12 }}>
+      {e && <div className="card" ref={formRef} style={{ marginBottom: 12, scrollMarginTop: 12 }}>
         <Input label="Title" value={e.title || ''} onChange={x => setE({ ...e, title: x.target.value })} />
         <div className="dt-pair"><Input label="Starts" type="datetime-local" value={e.starts ?? local(e.starts_at)} onChange={x => setE({ ...e, starts: x.target.value })} /><Input label="Ends (optional)" type="datetime-local" value={e.ends ?? local(e.ends_at)} onChange={x => setE({ ...e, ends: x.target.value })} /></div>
         <div className="row wrap"><div className="field"><label>Category</label><select className="input" value={e.category} onChange={x => setE({ ...e, category: x.target.value })}>{Object.entries(EVENT_CATS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div><Input label="Organiser" value={e.organiser || ''} onChange={x => setE({ ...e, organiser: x.target.value })} /></div>
