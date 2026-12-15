@@ -217,7 +217,8 @@ function aiProvider() {
   return null;
 }
 async function callAI(p, messages) {
-  const timeout = AbortSignal.timeout(45000);
+  const t0 = Date.now(); let netErr = '';
+  const timeout = AbortSignal.timeout(20000);
   const bad = (status, error, message) => ({ status, error, message });
   let r;
   if (p.kind === 'groq') {
@@ -229,10 +230,10 @@ async function callAI(p, messages) {
   } else if (p.kind === 'gemini') {
     r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(p.model)}:generateContent`, {
       method: 'POST', headers: { 'x-goog-api-key': env.GEMINI_API_KEY, 'Content-Type': 'application/json' }, signal: timeout,
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: SYSTEM }] }, generationConfig: { maxOutputTokens: 900, temperature: 0.3 },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: SYSTEM }] }, generationConfig: { maxOutputTokens: 900, temperature: 0.3, thinkingConfig: { thinkingBudget: 0 } },
         contents: messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
         tools: [{ functionDeclarations: [SHOW_LOCATION] }] }),
-    }).catch(() => null);
+    }).catch(e => { netErr = String(e && (e.name + ': ' + e.message)).slice(0, 200); return null; });
   } else {
     r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST', headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, signal: timeout,
@@ -240,6 +241,7 @@ async function callAI(p, messages) {
         tools: [{ name: SHOW_LOCATION.name, description: SHOW_LOCATION.description, input_schema: SHOW_LOCATION.parameters }] }),
     }).catch(() => null);
   }
+  console.log('ai call', p.kind, p.model, r ? r.status : 'no-response', (Date.now() - t0) + 'ms', netErr);
   if (!r) return bad(504, 'ai_timeout', 'The AI service did not respond in time. Please try again.');
   const body = await r.json().catch(() => ({}));
   if (r.status === 429) return bad(503, 'ai_busy', 'The free AI service is busy right now. Please try again in a minute.');
