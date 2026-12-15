@@ -154,7 +154,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const reloadLocations = useCallback(() => {
     setLocState('loading'); setLocError(null);
     Promise.all([
-      db<Location[]>('locations', 'select=id,name,category,description,lat,lng,location_context,alt_names,accessibility,source_label,source_url,verification,last_verified_at,is_published,updated_at,is_listing,is_sponsored,listing_phone,listing_website&is_published=eq.true&order=name.asc&limit=3000'),
+      db<Location[]>('locations', 'select=id,name,category,description,lat,lng,location_context,alt_names,accessibility,source_label,source_url,verification,last_verified_at,is_published,updated_at,is_listing,is_sponsored,listing_phone,listing_website,site&is_published=eq.true&order=name.asc&limit=3000'),
       db<Category[]>('location_categories', 'select=*&order=sort_order.asc'),
     ]).then(([l, c]) => { setLocations(l); setCategories(c); setLocState('ready'); })
       .catch(e => { setLocState('error'); setLocError(e.message); });

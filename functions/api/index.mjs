@@ -21,7 +21,7 @@ const CAMPUS_TZ = env.CAMPUS_TZ || 'Africa/Accra';
 // Minutes between reminder runs (the schedule is slowed to let the database sleep). Class reminders look this
 // much further ahead so none fall between runs; they may arrive up to this many minutes early.
 const CRON_GAP_MIN = Math.max(0, Math.min(60, Number(env.CRON_GAP_MIN ?? 30) || 0));
-const AREA = (() => { try { return JSON.parse(env.CAMPUS_AREA); } catch { return { minLat: 5.60, maxLat: 5.70, minLng: -0.23, maxLng: -0.15 }; } })();
+const AREA = (() => { try { return JSON.parse(env.CAMPUS_AREA); } catch { return { minLat: 5.52, maxLat: 5.70, minLng: -0.24, maxLng: -0.15 }; } })();  // Legon and Korle Bu
 
 // ───────────── HTTP helpers ─────────────
 function cors(req) {
@@ -333,25 +333,45 @@ area["amenity"="university"]["name"~"${CAMPUS_OSM_NAME.replace(/[^\w \-]/g, '')}
 nwr(area.ug)["name"];
 out center tags;`;
   // Admins may supply Overpass elements fetched by their own browser (Overpass refuses some cloud hosts);
-  // scheduled runs fetch server-side. Either way the upsert below is the only write path.
+  // scheduled runs, and other sites, fetch server-side. Either way the upsert below is the only write path.
+  let body = {};
+  if (actor !== 'trigger') body = await readJson(req, 6_000_000).catch(() => ({}));
+  const site = typeof body.site === 'string' && /^[a-z][a-z0-9_]{0,23}$/.test(body.site) ? body.site : 'main';
+  let box = null;   // [south, west, north, east] for a secondary site
   let data = null;
-  if (actor !== 'trigger') {
-    const body = await readJson(req, 6_000_000).catch(() => ({}));
-    if (Array.isArray(body.elements)) data = { elements: body.elements.slice(0, 20000), osm3s: { timestamp_osm_base: body.osm_timestamp } };
+  if (site === 'main' && Array.isArray(body.elements)) data = { elements: body.elements.slice(0, 20000), osm3s: { timestamp_osm_base: body.osm_timestamp } };
+  const mirrors = ['https://overpass.kumi.systems/api/interpreter', 'https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+  const overpass = async (q) => {
+    for (let round = 0; round < 3; round++) {
+      for (const url of mirrors) {
+        try {
+          const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'UGCampusNavigator/1.0 (campus wayfinding)' },
+            body: 'data=' + encodeURIComponent(q), signal: AbortSignal.timeout(60000) });
+          if (!r.ok) { console.log('overpass status', url, r.status); continue; }
+          const j = JSON.parse(await r.text());
+          if (Array.isArray(j.elements)) return j;
+        } catch (e) { console.log('overpass failed', url, e?.name, e?.message); }
+      }
+      await new Promise(res => setTimeout(res, 3000));
+    }
+    return null;
+  };
+  if (!data && site !== 'main') {
+    // A secondary site is found from its anchor feature (e.g. the teaching hospital), then a box around it.
+    const anchor = String(body.anchor || '').replace(/[^A-Za-z0-9 \-\[\]?]/g, '').slice(0, 60);
+    const halfLat = Math.min(Math.max(Number(body.halfLat) || 0.009, 0.002), 0.02), halfLng = Math.min(Math.max(Number(body.halfLng) || 0.01, 0.002), 0.02);
+    if (anchor.length < 3) return fail(req, 400, 'bad_request', 'A site needs an anchor name to search for.');
+    const found = await overpass(`[out:json][timeout:30];nwr["name"~"${anchor}",i]["amenity"~"^(hospital|university|college)$"];out center 3;`);
+    const c = (found?.elements || []).map(e => [e.lat ?? e.center?.lat, e.lon ?? e.center?.lon]).find(([la, lo]) => inArea([la, lo]));
+    if (!c) return fail(req, 502, 'overpass_error', `OpenStreetMap did not return "${anchor}" inside the service area. Try again in a few minutes.`);
+    box = [c[0] - halfLat, c[1] - halfLng, c[0] + halfLat, c[1] + halfLng];
+    const q = `[out:json][timeout:60][bbox:${box.map(n => n.toFixed(5)).join(',')}];\n` + ['building', 'amenity', 'leisure', 'office', 'shop', 'healthcare', 'tourism'].map(k => `nwr["name"]["${k}"];`).join('\n') + `\nnwr["name"]["highway"="bus_stop"];\nout center tags;`;
+    data = await overpass(q);
+    if (!data) return fail(req, 502, 'overpass_error', 'OpenStreetMap Overpass request failed. Try again in a few minutes.');
   }
   if (!data) {
-    const mirrors = ['https://overpass.kumi.systems/api/interpreter', 'https://overpass-api.de/api/interpreter'];
-    let r = null;
-    for (const url of mirrors) {
-      r = await fetch(url, {
-        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'UGCampusNavigator/1.0 (campus wayfinding)' },
-        body: 'data=' + encodeURIComponent(query), signal: AbortSignal.timeout(180000),
-      }).catch(e => { console.log('overpass fetch failed', url, e?.name, e?.message); return null; });
-      if (r?.ok) break;
-      if (r) console.log('overpass status', url, r.status);
-    }
-    if (!r || !r.ok) return fail(req, 502, 'overpass_error', `OpenStreetMap Overpass request failed${r ? ' (' + r.status + ')' : ''}.`);
-    data = await r.json();
+    data = await overpass(query);
+    if (!data) return fail(req, 502, 'overpass_error', 'OpenStreetMap Overpass request failed. Try again in a few minutes.');
   }
   console.log('osm import by', actor, 'elements', (data.elements || []).length);
   const items = []; const seen = new Set(); let skipped = 0;
@@ -361,17 +381,17 @@ out center tags;`;
     const ref = `osm:${el.type}/${el.id}`;
     const isPlace = t.building || t.amenity || t.leisure || t.office || t.shop || t.healthcare || t.tourism || t.barrier === 'gate' || t.highway === 'bus_stop' || t.public_transport;
     if (!isPlace || t.highway && t.highway !== 'bus_stop') { skipped++; continue; }
-    if (!t.name || seen.has(ref) || !inArea([lat, lng]) || (t.amenity === 'university' && /university of ghana/i.test(t.name))) { skipped++; continue; }
+    if (!t.name || seen.has(ref) || !inArea([lat, lng]) || (box && !(lat >= box[0] && lat <= box[2] && lng >= box[1] && lng <= box[3])) || (t.amenity === 'university' && /university of ghana/i.test(t.name))) { skipped++; continue; }
     seen.add(ref);
     const alt = [t.alt_name, t.short_name, t.old_name, t.official_name].filter(Boolean).flatMap(s => s.split(';').map(x => x.trim())).filter(x => x && x !== t.name);
     items.push({ name: t.name.slice(0, 160), category: categorize(t), description: t.description || null, lat, lng, alt_names: alt,
-      source_url: `https://www.openstreetmap.org/${el.type}/${el.id}`, source_ref: ref });
+      source_url: `https://www.openstreetmap.org/${el.type}/${el.id}`, source_ref: ref, site });
   }
   // One set-based upsert. Records an editor has marked 'verified' are never overwritten.
   const rows = items.length ? await sql(
-    `with src as (select * from json_to_recordset($1::json) as x(name text, category text, description text, lat float8, lng float8, alt_names text[], source_url text, source_ref text))
-     insert into public.locations(name, category, description, lat, lng, alt_names, source_label, source_url, source_ref, verification)
-     select name, category, description, lat, lng, coalesce(alt_names,'{}'), 'OpenStreetMap', source_url, source_ref, 'osm_imported' from src
+    `with src as (select * from json_to_recordset($1::json) as x(name text, category text, description text, lat float8, lng float8, alt_names text[], source_url text, source_ref text, site text))
+     insert into public.locations(name, category, description, lat, lng, alt_names, source_label, source_url, source_ref, verification, site)
+     select name, category, description, lat, lng, coalesce(alt_names,'{}'), 'OpenStreetMap', source_url, source_ref, 'osm_imported', coalesce(site,'main') from src
      on conflict (source_ref) do update set
        lat = excluded.lat, lng = excluded.lng, alt_names = excluded.alt_names, name = excluded.name,
        description = coalesce(locations.description, excluded.description)

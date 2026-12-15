@@ -8,6 +8,7 @@ import { SearchBox } from '../components/SearchBox';
 import { Notice, SourceLink, VerificationTag, go } from '../components/common';
 import type { MapApi } from '../components/MapView';
 import { importOsm } from '../lib/api';
+import { SITES } from '../config';
 import { K } from '../lib/keys';
 import { useAskLocation } from '../components/LocationAccess';
 
@@ -66,6 +67,16 @@ export function ExploreOverlay({ mapApi, filter, setFilter }: { mapApi: React.Mu
   const [bearing, setBearing] = useState(0);
   React.useEffect(() => { const t = setInterval(() => setBearing(mapApi.current?.bearing() ?? 0), 400); return () => clearInterval(t); }, []);
 
+  const [siteId, setSiteId] = useState(SITES[0]?.id || 'main');
+  const goSite = (id: string) => {
+    setSiteId(id);
+    if (id === (SITES[0]?.id || 'main')) { mapApi.current?.home(); return; }
+    const pts = locations.filter(l => (l.site || 'main') === id);
+    if (!pts.length) { toast(`No ${SITES.find(x => x.id === id)?.label} places in the directory yet.`, 'error'); return; }
+    // The middle of the places we actually hold for that site (nothing is guessed).
+    const lat = pts.reduce((a, l) => a + l.lat, 0) / pts.length, lng = pts.reduce((a, l) => a + l.lng, 0) / pts.length;
+    mapApi.current?.flyTo([lat, lng], 16.3);
+  };
   const allowLoc = useAskLocation();
   const locate = () => {
     setLocating(true); if (geo.status === 'denied') { allowLoc.ask(); return; } startGeo(geo.status !== 'ok');
@@ -87,6 +98,11 @@ export function ExploreOverlay({ mapApi, filter, setFilter }: { mapApi: React.Mu
                 <Icon name={c.icon} />{c.label}
               </button>
             ))}
+          </div>
+        )}
+        {SITES.length > 1 && (
+          <div className="site-switch glass" role="tablist" aria-label="Campus site">
+            {SITES.map(st => <button key={st.id} role="tab" aria-selected={siteId === st.id} onClick={() => goSite(st.id)}>{st.label}</button>)}
           </div>
         )}
         {showShuttles && liveBuses > 0 && !trackedBus && !sel && <a className="map-live-chip glass" href="#/shuttles"><span className="pulse" /><Icon name="bus" />{liveBuses} {liveBuses === 1 ? 'shuttle' : 'shuttles'} live</a>}

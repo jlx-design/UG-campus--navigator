@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { PinPicker } from '../components/PinPicker';
-import { APP_NAME, CAMPUS, CONFIG, FEATURES } from '../config';
+import { APP_NAME, CAMPUS, CONFIG, FEATURES, SITES } from '../config';
 import { useStore } from '../store';
 import { db, importOsm, rpc } from '../lib/api';
 import { SearchBox } from '../components/SearchBox';
@@ -91,7 +91,7 @@ function LocationsAdmin() {
       name: edit.name?.trim(), category: edit.category, description: blank(edit.description || ''), lat: Number(edit.lat), lng: Number(edit.lng),
       location_context: blank(edit.location_context || ''), alt_names: (edit.alt_names || []).map(s => s.trim()).filter(Boolean),
       accessibility: blank(edit.accessibility || ''), source_label: edit.source_label?.trim() || `${APP_NAME} editors`, source_url: blank(edit.source_url || ''),
-      verification: edit.verification, is_published: edit.is_published ?? true,
+      verification: edit.verification, is_published: edit.is_published ?? true, ...(SITES.length > 1 ? { site: edit.site || 'main' } : {}),
       ...(FEATURES.placeColors ? { theme_color: edit.theme_color || null } : {}),
       last_verified_at: edit.verification === 'verified' ? new Date().toISOString() : edit.last_verified_at ?? null,
     };
@@ -117,9 +117,9 @@ function LocationsAdmin() {
       toast(`${n} places marked verified`); load(); reloadLocations();
     } catch (e: any) { toast(e.message, 'error'); } finally { setVerifyingAll(false); }
   };
-  const runImport = async () => {
+  const runImport = async (siteId = 'main') => {
     setImporting(true);
-    try { const r = await importOsm(); toast(`OpenStreetMap import: ${r.inserted} new, ${r.updated} updated`); load(); reloadLocations(); }
+    try { const r = await importOsm(SITES.find(x => x.id === siteId)); toast(`OpenStreetMap import${siteId !== 'main' ? ` (${SITES.find(x => x.id === siteId)?.label})` : ''}: ${r.inserted} new, ${r.updated} updated`); load(); reloadLocations(); }
     catch (e: any) { toast(e.message, 'error'); } finally { setImporting(false); }
   };
 
@@ -131,7 +131,7 @@ function LocationsAdmin() {
         <span className="spacer" />
         <button className="btn" onClick={() => setEdit({ verification: 'verified', is_published: true, alt_names: [], category: 'academic', source_label: '' })}><Icon name="plus" />Add place</button>
         {role === 'admin' && filter !== 'verified' && (rows?.length || 0) > 0 && <button className="btn primary" onClick={verifyAll} disabled={verifyingAll}>{verifyingAll ? <span className="spinner" /> : <Icon name="check" />}Verify all ({rows?.length})</button>}
-        {role === 'admin' && <button className="btn" onClick={runImport} disabled={importing}>{importing ? <span className="spinner" /> : <Icon name="refresh" />}Import from OpenStreetMap</button>}
+        {role === 'admin' && (SITES.length > 1 ? SITES : [{ id: 'main', label: '' }]).map(st => <button key={st.id} className="btn" onClick={() => runImport(st.id)} disabled={importing}>{importing ? <span className="spinner" /> : <Icon name="refresh" />}Import from OpenStreetMap{st.label ? ` · ${st.label}` : ''}</button>)}
       </div>
       <p className="hint">OpenStreetMap imports arrive as “unverified”. Verify a place only after checking it on the ground or against an official {CAMPUS.short} source. Imports never overwrite verified records.</p>
       {edit && (
@@ -154,6 +154,7 @@ function LocationsAdmin() {
               </div></div>); })()}
           <div className="row"><Input label="Source label" value={edit.source_label || ''} onChange={e => setEdit({ ...edit, source_label: e.target.value })} /><Input label="Source URL" type="url" value={edit.source_url || ''} onChange={e => setEdit({ ...edit, source_url: e.target.value })} /></div>
           <div className="row wrap">
+            {SITES.length > 1 && <div className="field"><label>Site</label><select className="input" value={edit.site || 'main'} onChange={e => setEdit({ ...edit, site: e.target.value })}>{SITES.map(st => <option key={st.id} value={st.id}>{st.label}</option>)}</select></div>}
             <div className="field"><label>Verification</label><select className="input" value={edit.verification} onChange={e => setEdit({ ...edit, verification: e.target.value as any })}><option value="verified">Verified</option><option value="unverified">Unverified</option><option value="osm_imported">OSM imported</option></select></div>
             <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={edit.is_published ?? true} onChange={e => setEdit({ ...edit, is_published: e.target.checked })} />Published</label>
           </div>

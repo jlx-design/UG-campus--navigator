@@ -8,6 +8,7 @@ export interface Location {
   updated_at: string;
   is_listing?: boolean; is_sponsored?: boolean; listing_phone?: string | null; listing_website?: string | null;
   theme_color?: string | null;
+  site?: string;
 }
 export interface Category { slug: string; label: string; icon: string; sort_order: number; theme_color?: string | null }
 

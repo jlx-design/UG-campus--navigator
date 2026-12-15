@@ -66,7 +66,11 @@ nwr["name"]["highway"="bus_stop"];
 out center tags;`;
 
 /** Admin-only: the browser fetches named campus features from Overpass, the server validates and upserts them. */
-export async function importOsm() {
+export async function importOsm(site?: { id: string; anchor?: string; halfLat?: number; halfLng?: number }) {
+  if (site && site.id !== 'main') {
+    // Other sites are found and fetched by the server (it looks up the anchor feature, then the area around it).
+    return fn<{ inserted: number; updated: number; skipped: number }>('/admin/import-osm', { site: site.id, anchor: site.anchor, halfLat: site.halfLat, halfLng: site.halfLng }, 170000);
+  }
   let data: any = null; let lastErr = '';
   const mirrors = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
   for (let round = 0; round < 2 && !data; round++) {

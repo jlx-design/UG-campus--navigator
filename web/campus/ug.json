@@ -150,5 +150,18 @@
   },
   "languages": [
     "en"
+  ],
+  "sites": [
+    {
+      "id": "main",
+      "label": "Legon"
+    },
+    {
+      "id": "korlebu",
+      "label": "Korle Bu",
+      "anchor": "Korle[ -]?Bu Teaching Hospital",
+      "halfLat": 0.009,
+      "halfLng": 0.01
+    }
   ]
 }
