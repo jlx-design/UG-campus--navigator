@@ -65,11 +65,41 @@ nwr["name"]["tourism"];
 nwr["name"]["highway"="bus_stop"];
 out center tags;`;
 
+async function overpassBrowser(q: string): Promise<any> {
+  let lastErr = '';
+  const mirrors = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+  for (let round = 0; round < 2; round++) {
+    for (const url of mirrors) {
+      try {
+        const r = await fetch(`${url}?data=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(70000) });
+        const text = await r.text();
+        if (!r.ok) { lastErr = `${new URL(url).host} replied ${r.status}`; continue; }
+        let j: any; try { j = JSON.parse(text); } catch { lastErr = `${new URL(url).host} sent something that is not data (it may be busy)`; continue; }
+        if (Array.isArray(j.elements)) return j;
+      } catch (e: any) { lastErr = `${new URL(url).host}: ${e?.message || 'unreachable'}`; }
+    }
+    if (round === 0) await new Promise(r => setTimeout(r, 4000));
+  }
+  throw new ApiError(`Could not download OpenStreetMap data (${lastErr}). Try again later.`, 0, 'overpass');
+}
+
 /** Admin-only: the browser fetches named campus features from Overpass, the server validates and upserts them. */
 export async function importOsm(site?: { id: string; anchor?: string; halfLat?: number; halfLng?: number }) {
   if (site && site.id !== 'main') {
-    // Other sites are found and fetched by the server (it looks up the anchor feature, then the area around it).
-    return fn<{ inserted: number; updated: number; skipped: number }>('/admin/import-osm', { site: site.id, anchor: site.anchor, halfLat: site.halfLat, halfLng: site.halfLng }, 170000);
+    // Other sites: this browser finds the anchor feature and downloads the area around it from Overpass
+    // (Overpass refuses some cloud hosts); the server validates and upserts.
+    const anchor = (site.anchor || '').replace(/[^A-Za-z0-9 \-\[\]?]/g, '').slice(0, 60);
+    if (anchor.length < 3) throw new ApiError('This site has no anchor name to search for.', 0, 'bad_request');
+    const halfLat = site.halfLat || 0.009, halfLng = site.halfLng || 0.01;
+    const found = await overpassBrowser(`[out:json][timeout:30];nwr["name"~"${anchor}",i]["amenity"~"^(hospital|university|college)$"];out center 3;`);
+    const c = (found.elements || []).map((e: any) => [e.lat ?? e.center?.lat, e.lon ?? e.center?.lon]).find(([la, lo]: number[]) => Number.isFinite(la) && Number.isFinite(lo) && la > 5.4 && la < 5.8 && lo > -0.4 && lo < 0);
+    if (!c) throw new ApiError(`OpenStreetMap did not return "${site.anchor}" in the Accra area.`, 0, 'overpass');
+    const box = [c[0] - halfLat, c[1] - halfLng, c[0] + halfLat, c[1] + halfLng];
+    const q = `[out:json][timeout:60][bbox:${box.map(n => n.toFixed(5)).join(',')}];\n` + ['building', 'amenity', 'leisure', 'office', 'shop', 'healthcare', 'tourism'].map(k => `nwr["name"]["${k}"];`).join('\n') + `\nnwr["name"]["highway"="bus_stop"];\nout center tags;`;
+    const area = await overpassBrowser(q);
+    const keepT = ['name', 'alt_name', 'short_name', 'old_name', 'official_name', 'description', 'building', 'amenity', 'leisure', 'office', 'shop', 'healthcare', 'tourism', 'barrier', 'highway', 'public_transport'];
+    const els = (area.elements || []).filter((e: any) => e.tags?.name).map((e: any) => ({ type: e.type, id: e.id, lat: e.lat, lon: e.lon, center: e.center, tags: Object.fromEntries(keepT.filter(k => e.tags[k] !== undefined).map(k => [k, e.tags[k]])) }));
+    return fn<{ inserted: number; updated: number; skipped: number }>('/admin/import-osm', { site: site.id, elements: els, box, osm_timestamp: area.osm3s?.timestamp_osm_base }, 120000);
   }
   let data: any = null; let lastErr = '';
   const mirrors = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];

@@ -341,7 +341,11 @@ out center tags;`;
   const site = typeof body.site === 'string' && /^[a-z][a-z0-9_]{0,23}$/.test(body.site) ? body.site : 'main';
   let box = null;   // [south, west, north, east] for a secondary site
   let data = null;
-  if (site === 'main' && Array.isArray(body.elements)) data = { elements: body.elements.slice(0, 20000), osm3s: { timestamp_osm_base: body.osm_timestamp } };
+  if (Array.isArray(body.elements)) data = { elements: body.elements.slice(0, 20000), osm3s: { timestamp_osm_base: body.osm_timestamp } };
+  if (site !== 'main' && data && Array.isArray(body.box) && body.box.length === 4 && body.box.every(n => Number.isFinite(Number(n)))) {
+    const bx = body.box.map(Number);
+    if (inArea([bx[0], bx[1]]) && inArea([bx[2], bx[3]]) && bx[2] - bx[0] <= 0.05 && bx[3] - bx[1] <= 0.05) box = bx; else data = null;
+  } else if (site !== 'main' && data) data = null;
   const mirrors = ['https://overpass.kumi.systems/api/interpreter', 'https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.openstreetmap.fr/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
   const overpass = async (q) => {
     for (let round = 0; round < 3; round++) {
@@ -778,6 +782,12 @@ export default {
       if (req.method === 'POST' && path.startsWith('/auth/')) return await authRoute(req, path);
       if (req.method === 'GET' && path === '/auth/anonymous-token') return await anonToken(req);
       if (req.method === 'GET' && path === '/route-check') return await routeCheck(req);
+      if (req.method === 'GET' && path === '/diag') {
+        const hosts = ['https://generativelanguage.googleapis.com/', 'https://api.groq.com/', 'https://api.anthropic.com/', 'https://openrouter.ai/'];
+        const out = {};
+        await Promise.all(hosts.map(async h => { const t = Date.now(); try { const r = await fetch(h, { signal: AbortSignal.timeout(7000) }); out[h] = r.status + ' ' + (Date.now() - t) + 'ms'; } catch (e) { out[h] = 'fail ' + (e?.name || '') + ' ' + (Date.now() - t) + 'ms'; } }));
+        return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json', ...cors(req) } });
+      }
       if (req.method === 'POST' && path === '/route') return await route(req);
       if (req.method === 'POST' && path === '/assistant') return await assistant(req);
       if (req.method === 'POST' && path === '/admin/import-osm') return await importOsm(req);
