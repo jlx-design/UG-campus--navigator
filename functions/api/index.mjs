@@ -372,7 +372,7 @@ out center tags;`;
     const c = (found?.elements || []).map(e => [e.lat ?? e.center?.lat, e.lon ?? e.center?.lon]).find(([la, lo]) => inArea([la, lo]));
     if (!c) return fail(req, 502, 'overpass_error', `OpenStreetMap did not return "${anchor}" inside the service area. Try again in a few minutes.`);
     box = [c[0] - halfLat, c[1] - halfLng, c[0] + halfLat, c[1] + halfLng];
-    const q = `[out:json][timeout:60][bbox:${box.map(n => n.toFixed(5)).join(',')}];\n` + ['building', 'amenity', 'leisure', 'office', 'shop', 'healthcare', 'tourism'].map(k => `nwr["name"]["${k}"];`).join('\n') + `\nnwr["name"]["highway"="bus_stop"];\nout center tags;`;
+    const q = `[out:json][timeout:60][bbox:${box.map(n => n.toFixed(5)).join(',')}];\n(\n` + ['building', 'amenity', 'leisure', 'office', 'shop', 'healthcare', 'tourism'].map(k => `nwr["name"]["${k}"];`).join('\n') + `\nnwr["name"]["highway"="bus_stop"];\n);\nout center tags;`;
     data = await overpass(q);
     if (!data) return fail(req, 502, 'overpass_error', 'OpenStreetMap Overpass request failed. Try again in a few minutes.');
   }

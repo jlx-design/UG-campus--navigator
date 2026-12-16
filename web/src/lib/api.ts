@@ -55,6 +55,7 @@ export const askAssistant = (messages: { role: string; content: string }[]) => f
 const [[bw0, bs0], [be0, bn0]] = CAMPUS.bounds as unknown as [[number, number], [number, number]];
 const BOX = `${(bs0 - 0.008).toFixed(4)},${(bw0 - 0.008).toFixed(4)},${(bn0 + 0.008).toFixed(4)},${(be0 + 0.008).toFixed(4)}`;
 const OVERPASS_QUERY = `[out:json][timeout:60][bbox:${BOX}];
+(
 nwr["name"]["building"];
 nwr["name"]["amenity"];
 nwr["name"]["leisure"];
@@ -63,6 +64,7 @@ nwr["name"]["shop"];
 nwr["name"]["healthcare"];
 nwr["name"]["tourism"];
 nwr["name"]["highway"="bus_stop"];
+);
 out center tags;`;
 
 const OVERPASS_MIRRORS = ['https://overpass-api.de/api/interpreter', 'https://lz4.overpass-api.de/api/interpreter', 'https://z.overpass-api.de/api/interpreter', 'https://overpass.openstreetmap.fr/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
@@ -101,7 +103,7 @@ export async function importOsm(site?: { id: string; anchor?: string; halfLat?: 
     }
     if (!c) throw new ApiError(`OpenStreetMap did not return "${site.anchor}" in the Accra area.`, 0, 'overpass');
     const box = [c[0] - halfLat, c[1] - halfLng, c[0] + halfLat, c[1] + halfLng];
-    const q = `[out:json][timeout:60][bbox:${box.map(n => n.toFixed(5)).join(',')}];\n` + ['building', 'amenity', 'leisure', 'office', 'shop', 'healthcare', 'tourism'].map(k => `nwr["name"]["${k}"];`).join('\n') + `\nnwr["name"]["highway"="bus_stop"];\nout center tags;`;
+    const q = `[out:json][timeout:60][bbox:${box.map(n => n.toFixed(5)).join(',')}];\n(\n` + ['building', 'amenity', 'leisure', 'office', 'shop', 'healthcare', 'tourism'].map(k => `nwr["name"]["${k}"];`).join('\n') + `\nnwr["name"]["highway"="bus_stop"];\n);\nout center tags;`;
     const area = await overpassBrowser(q);
     const keepT = ['name', 'alt_name', 'short_name', 'old_name', 'official_name', 'description', 'building', 'amenity', 'leisure', 'office', 'shop', 'healthcare', 'tourism', 'barrier', 'highway', 'public_transport'];
     const els = (area.elements || []).filter((e: any) => e.tags?.name).map((e: any) => ({ type: e.type, id: e.id, lat: e.lat, lon: e.lon, center: e.center, tags: Object.fromEntries(keepT.filter(k => e.tags[k] !== undefined).map(k => [k, e.tags[k]])) }));
