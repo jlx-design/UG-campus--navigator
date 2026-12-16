@@ -1,0 +1,1 @@
+import{a,b,c}from"./chunk-KONKOCOG.js";import"./chunk-TLIJ6QOW.js";import"./chunk-V2STFN2X.js";import"./chunk-4PN2MDYW.js";import"./chunk-BVMW6MEP.js";export{c as MyDetails,a as levelLabel,b as useDetails};
