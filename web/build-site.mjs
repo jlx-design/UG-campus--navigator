@@ -22,6 +22,19 @@ for (const id of ids) {
 // ── Landing-page map: southern Ghana, equirectangular, stylised coastline (decorative, not for navigation). ──
 const COAST = [[-5.2, 5.2], [-4.6, 5.24], [-4.0, 5.25], [-3.5, 5.15], [-3.1, 5.09], [-2.8, 5.0], [-2.5, 4.9], [-2.3, 4.86], [-2.09, 4.74], [-1.75, 4.89], [-1.6, 5.0], [-1.25, 5.1],
   [-0.95, 5.2], [-0.62, 5.35], [-0.35, 5.5], [-0.2, 5.55], [0, 5.62], [0.4, 5.75], [0.63, 5.78], [0.99, 5.91], [1.2, 6.1], [1.4, 6.14], [1.8, 6.25], [2.2, 6.35]];
+// Stylised geography for the landing map (decorative sketches, not survey data).
+const TOGO_BORDER = [[1.19, 6.11], [1.08, 6.25], [0.75, 6.55], [0.62, 6.9], [0.6, 7.1], [0.52, 7.4], [0.6, 7.7], [0.6, 8.2]];
+const CIV_BORDER = [[-3.1, 5.1], [-2.95, 5.6], [-2.95, 6.0], [-3.2, 6.5], [-3.2, 7.0], [-3.0, 7.5], [-2.75, 8.2]];
+const VOLTA_LAKE = [[0.06, 6.3], [0.1, 6.4], [0.12, 6.6], [0.2, 6.8], [0.25, 7.0], [0.3, 7.3], [0.25, 7.6], [0.1, 8.0], [-0.05, 8.3], [-0.35, 8.3], [-0.25, 8.0], [-0.2, 7.6], [-0.15, 7.3], [-0.2, 7.0],
+  [-0.3, 6.85], [-0.6, 6.8], [-0.8, 6.75], [-0.75, 6.68], [-0.45, 6.72], [-0.15, 6.65], [-0.02, 6.45], [0.02, 6.32]];
+const VOLTA_RIVER = [[0.06, 6.3], [0.15, 6.1], [0.35, 5.95], [0.6, 5.8]];
+const smooth = (pts, closed) => { // Catmull-Rom → cubic Bézier, for soft outlines
+  const P = closed ? [pts[pts.length - 1], ...pts, pts[0], pts[1]] : [pts[0], ...pts, pts[pts.length - 1]];
+  let d = `M${pts[0][0]} ${pts[0][1]}`;
+  for (let i = 1; i < P.length - 2; i++) { const [p0, p1, p2, p3] = [P[i - 1], P[i], P[i + 1], P[i + 2]];
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6], c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    d += ` C${c1.map(n => n.toFixed(1)).join(' ')} ${c2.map(n => n.toFixed(1)).join(' ')} ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}`; }
+  return d + (closed ? ' Z' : ''); };
 function renderMap({ lng0, lng1, lat0, lat1, W, H, aspect, cls, tagScale = 1, sea = [-1.0, lat0 + (lat1 - lat0) * 0.06] }) {
   const px = (lng, lat) => [((lng - lng0) / (lng1 - lng0)) * W, ((lat1 - lat) / (lat1 - lat0)) * H].map(n => Math.round(n * 10) / 10);
   const pts = COAST.map(([a, b]) => px(a, b));
@@ -39,6 +52,13 @@ function renderMap({ lng0, lng1, lat0, lat1, W, H, aspect, cls, tagScale = 1, se
     const d = 'M' + COAST.map(([lng, lat]) => px(lng, lat - k * 0.16 - wob(k + 5, lng) * 0.6).join(' ')).join(' L');
     swell += `<path d="${d}" style="opacity:${(0.85 - k * 0.15).toFixed(2)}"/>`;
   }
+  const P = a => a.map(([lng, lat]) => px(lng, lat));
+  const togo = P(TOGO_BORDER), civ = P(CIV_BORDER);
+  const togoFill = smooth(togo, false) + ` L${W + 40} ${togo[togo.length - 1][1]} L${W + 40} ${togo[0][1] + 400} Z`;
+  const civFill = smooth(civ, false) + ` L-40 ${civ[civ.length - 1][1]} L-40 ${civ[0][1] + 400} Z`;
+  const lake = smooth(P(VOLTA_LAKE), true), river = smooth(P(VOLTA_RIVER), false);
+  const [lx, ly] = px(0.03, 6.86), [tx, ty] = px(0.95, 7.0), [cx2, cy2] = px(-3.7, 6.6);
+  const vis = (x, y) => x > W * 0.12 && x < W * 0.88 && y > H * 0.1 && y < H * 0.9;
   const at = Object.fromEntries(campuses.map(c => [c.id, px(c.center[0], c.center[1])]));
   const order = ['knust', 'ucc', 'ug', 'uhas'].filter(i => at[i]).concat(campuses.map(c => c.id).filter(i => !['knust', 'ucc', 'ug', 'uhas'].includes(i)));
   let route = ''; let len = 0;
@@ -55,7 +75,7 @@ function renderMap({ lng0, lng1, lat0, lat1, W, H, aspect, cls, tagScale = 1, se
   const r = 30 * tagScale, fs = 18 * tagScale, fs2 = 12.5 * tagScale;
   const pins = campuses.map(c => {
     const [x, y] = at[c.id]; const ty = y + r + 21 * tagScale;
-    return `<a class="pin" data-id="${esc(c.id)}" href="./${esc(c.id)}/" style="--c:${esc(c.brand.accent)}" aria-label="${esc(c.short)}, ${esc(c.university)}, ${esc(c.campusName)}">
+    return `<a class="pin" data-id="${esc(c.id)}" data-ll="${c.center[1]},${c.center[0]}" href="./${esc(c.id)}/" style="--c:${esc(c.brand.accent)}" aria-label="${esc(c.short)}, ${esc(c.university)}, ${esc(c.campusName)}">
         <circle class="halo" cx="${x}" cy="${y}" r="${r + 9 * tagScale}"/>
         <image href="./${esc(c.id)}/icons/logo.png" x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}"/>
         <text class="name" x="${x}" y="${ty}" font-size="${fs}">${esc(c.short)}</text><text class="city" x="${x}" y="${ty + 16 * tagScale}" font-size="${fs2}">${esc(c.campusName)}</text></a>`;
@@ -66,9 +86,18 @@ function renderMap({ lng0, lng1, lat0, lat1, W, H, aspect, cls, tagScale = 1, se
       <defs><mask id="${mid}" maskUnits="userSpaceOnUse"><path class="reveal" d="${route}" style="--len:${len}" stroke="#fff" fill="none" stroke-width="${14 * tagScale}"/></mask></defs>
       <path class="land" d="${land}" aria-hidden="true"/>
       <g class="contours" aria-hidden="true">${contours}</g><g class="swell" aria-hidden="true">${swell}</g>
+      <clipPath id="land-${cls}"><path d="${land}"/></clipPath>
+      <g clip-path="url(#land-${cls})" aria-hidden="true"><path class="abroad" d="${togoFill}"/><path class="abroad" d="${civFill}"/></g>
+      <path class="border" d="${smooth(togo, false)}" clip-path="url(#land-${cls})" aria-hidden="true"/><path class="border" d="${smooth(civ, false)}" clip-path="url(#land-${cls})" aria-hidden="true"/>
+      <path class="river" d="${river}" aria-hidden="true" stroke-width="${2.2 * tagScale}"/><path class="lake" d="${lake}" aria-hidden="true"/>
       <path class="coast" d="${coast}" aria-hidden="true"/>
+      ${vis(lx, ly) ? '' : '<!--'}<text class="lake-label" x="${lx}" y="${ly}" aria-hidden="true" font-size="${11.5 * tagScale}">Lake Volta</text>${vis(lx, ly) ? '' : '-->'}
+      ${vis(tx, ty) ? `<text class="country" x="${tx}" y="${ty}" aria-hidden="true" font-size="${10.5 * tagScale}">TOGO</text>` : ''}
+      ${vis(cx2, cy2) ? `<text class="country" x="${cx2}" y="${cy2}" aria-hidden="true" font-size="${10.5 * tagScale}">CÔTE D'IVOIRE</text>` : ''}
       <text class="sea-label" x="${sx}" y="${sy}" aria-hidden="true" font-size="${15 * tagScale}">Gulf of Guinea</text>
+      <path class="road-case" d="${route}" aria-hidden="true" stroke-width="${7 * tagScale}"/><path class="road" d="${route}" aria-hidden="true" stroke-width="${4 * tagScale}"/>
       <path class="route" d="${route}" mask="url(#${mid})" aria-hidden="true" stroke-width="${4.5 * tagScale}" stroke-dasharray="0 ${11 * tagScale}"/>
+      <circle class="traveller" r="${5.5 * tagScale}" aria-hidden="true"><animateMotion dur="14s" begin="2.9s" repeatCount="indefinite" path="${route}" keyPoints="0;1;0" keyTimes="0;.5;1" calcMode="linear"/></circle>
       ${pins}
     </svg>`;
 }
