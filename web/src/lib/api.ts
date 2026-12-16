@@ -86,15 +86,19 @@ async function overpassBrowser(q: string): Promise<any> {
 }
 
 /** Admin-only: the browser fetches named campus features from Overpass, the server validates and upserts them. */
-export async function importOsm(site?: { id: string; anchor?: string; halfLat?: number; halfLng?: number }) {
+export async function importOsm(site?: { id: string; anchor?: string; halfLat?: number; halfLng?: number; center?: number[] }) {
   if (site && site.id !== 'main') {
     // Other sites: this browser finds the anchor feature and downloads the area around it from Overpass
     // (Overpass refuses some cloud hosts); the server validates and upserts.
     const anchor = (site.anchor || '').replace(/[^A-Za-z0-9 \-\[\]?]/g, '').slice(0, 60);
     if (anchor.length < 3) throw new ApiError('This site has no anchor name to search for.', 0, 'bad_request');
     const halfLat = site.halfLat || 0.009, halfLng = site.halfLng || 0.01;
-    const found = await overpassBrowser(`[out:json][timeout:30];nwr["name"~"${anchor}",i]["amenity"~"^(hospital|university|college)$"];out center 3;`);
-    const c = (found.elements || []).map((e: any) => [e.lat ?? e.center?.lat, e.lon ?? e.center?.lon]).find(([la, lo]: number[]) => Number.isFinite(la) && Number.isFinite(lo) && la > 5.4 && la < 5.8 && lo > -0.4 && lo < 0);
+    // Like Legon: download a fixed area around the site's sourced centre. A worldwide name search times out on Overpass.
+    let c: number[] | undefined = Array.isArray(site.center) && site.center.length === 2 ? site.center : undefined;
+    if (!c) {
+      const found = await overpassBrowser(`[out:json][timeout:25][bbox:5.4,-0.4,5.8,0];nwr["name"~"${anchor}",i]["amenity"~"^(hospital|university|college)$"];out center 3;`);
+      c = (found.elements || []).map((e: any) => [e.lat ?? e.center?.lat, e.lon ?? e.center?.lon]).find(([la, lo]: number[]) => Number.isFinite(la) && Number.isFinite(lo));
+    }
     if (!c) throw new ApiError(`OpenStreetMap did not return "${site.anchor}" in the Accra area.`, 0, 'overpass');
     const box = [c[0] - halfLat, c[1] - halfLng, c[0] + halfLat, c[1] + halfLng];
     const q = `[out:json][timeout:60][bbox:${box.map(n => n.toFixed(5)).join(',')}];\n` + ['building', 'amenity', 'leisure', 'office', 'shop', 'healthcare', 'tourism'].map(k => `nwr["name"]["${k}"];`).join('\n') + `\nnwr["name"]["highway"="bus_stop"];\nout center tags;`;
