@@ -33,6 +33,8 @@ function cors(req) {
     'Access-Control-Allow-Headers': 'Authorization,Content-Type',
     'Access-Control-Max-Age': '600',
     Vary: 'Origin',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
   };
 }
 const json = (req, status, body) =>
@@ -523,11 +525,13 @@ async function authRoute(req, path) {
     return json(req, 200, { ok: true });
   }
   if (path === '/auth/reset-password') {
+    if (!(await rateLimit(`reset:${ip}`, 10))) return fail(req, 429, 'rate_limited', 'Too many attempts. Please wait a while.');
     const res = await authCall(req, '/reset-password', { method: 'POST', body: { token: String(b.token || ''), newPassword: String(b.newPassword || '') } });
     if (!res.r.ok) return authFail(req, res.data, res.r.status, 'Could not reset the password.');
     return json(req, 200, { ok: true });
   }
   if (path === '/auth/delete-account') {
+    if (!(await rateLimit(`delete:${ip}`, 5))) return fail(req, 429, 'rate_limited', 'Too many attempts. Please wait a while.');
     if (!b.session) return fail(req, 401, 'no_session', 'Not signed in.');
     const res = await authCall(req, '/delete-user', { method: 'POST', body: { password: String(b.password || '') }, session: String(b.session).slice(0, 4000) });
     if (!res.r.ok) return authFail(req, res.data, res.r.status, 'Account deletion failed.');
@@ -783,6 +787,9 @@ export default {
       if (req.method === 'GET' && path === '/auth/anonymous-token') return await anonToken(req);
       if (req.method === 'GET' && path === '/route-check') return await routeCheck(req);
       if (req.method === 'GET' && path === '/diag') {
+        const du = await getUser(req);
+        const dr = du?.sub ? await sql(`select role from public.app_roles where user_id = $1`, [du.sub]) : [];
+        if (dr[0]?.role !== 'admin') return fail(req, 404, 'not_found', 'Unknown endpoint.');
         const hosts = ['https://generativelanguage.googleapis.com/', 'https://api.groq.com/', 'https://api.anthropic.com/', 'https://openrouter.ai/'];
         const out = {};
         await Promise.all(hosts.map(async h => { const t = Date.now(); try { const r = await fetch(h, { signal: AbortSignal.timeout(7000) }); out[h] = r.status + ' ' + (Date.now() - t) + 'ms'; } catch (e) { out[h] = 'fail ' + (e?.name || '') + ' ' + (Date.now() - t) + 'ms'; } }));
