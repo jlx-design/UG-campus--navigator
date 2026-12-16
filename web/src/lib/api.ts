@@ -65,13 +65,15 @@ nwr["name"]["tourism"];
 nwr["name"]["highway"="bus_stop"];
 out center tags;`;
 
+const OVERPASS_MIRRORS = ['https://overpass-api.de/api/interpreter', 'https://lz4.overpass-api.de/api/interpreter', 'https://z.overpass-api.de/api/interpreter', 'https://overpass.openstreetmap.fr/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+
 async function overpassBrowser(q: string): Promise<any> {
   let lastErr = '';
-  const mirrors = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+  const mirrors = OVERPASS_MIRRORS;
   for (let round = 0; round < 2; round++) {
     for (const url of mirrors) {
       try {
-        const r = await fetch(`${url}?data=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(70000) });
+        const r = await fetch(`${url}?data=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(45000) });
         const text = await r.text();
         if (!r.ok) { lastErr = `${new URL(url).host} replied ${r.status}`; continue; }
         let j: any; try { j = JSON.parse(text); } catch { lastErr = `${new URL(url).host} sent something that is not data (it may be busy)`; continue; }
@@ -102,12 +104,12 @@ export async function importOsm(site?: { id: string; anchor?: string; halfLat?: 
     return fn<{ inserted: number; updated: number; skipped: number }>('/admin/import-osm', { site: site.id, elements: els, box, osm_timestamp: area.osm3s?.timestamp_osm_base }, 120000);
   }
   let data: any = null; let lastErr = '';
-  const mirrors = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+  const mirrors = OVERPASS_MIRRORS;
   for (let round = 0; round < 2 && !data; round++) {
     for (const url of mirrors) {
       try {
         // GET with the query in the address: the most widely accepted form, and it avoids iOS Safari's form-body quirks.
-        const r = await fetch(`${url}?data=${encodeURIComponent(OVERPASS_QUERY)}`, { signal: AbortSignal.timeout(70000) });
+        const r = await fetch(`${url}?data=${encodeURIComponent(OVERPASS_QUERY)}`, { signal: AbortSignal.timeout(45000) });
         const text = await r.text();
         if (!r.ok) { lastErr = `${new URL(url).host} replied ${r.status}`; continue; }
         let j: any;
