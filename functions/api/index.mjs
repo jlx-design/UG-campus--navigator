@@ -342,7 +342,7 @@ out center tags;`;
   let box = null;   // [south, west, north, east] for a secondary site
   let data = null;
   if (site === 'main' && Array.isArray(body.elements)) data = { elements: body.elements.slice(0, 20000), osm3s: { timestamp_osm_base: body.osm_timestamp } };
-  const mirrors = ['https://overpass.kumi.systems/api/interpreter', 'https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+  const mirrors = ['https://overpass.kumi.systems/api/interpreter', 'https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.openstreetmap.fr/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
   const overpass = async (q) => {
     for (let round = 0; round < 3; round++) {
       for (const url of mirrors) {
@@ -350,7 +350,8 @@ out center tags;`;
           const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'UGCampusNavigator/1.0 (campus wayfinding)' },
             body: 'data=' + encodeURIComponent(q), signal: AbortSignal.timeout(60000) });
           if (!r.ok) { console.log('overpass status', url, r.status); continue; }
-          const j = JSON.parse(await r.text());
+          const txt = await r.text();
+          let j; try { j = JSON.parse(txt); } catch { console.log('overpass reply', url, txt.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 200)); continue; }
           if (Array.isArray(j.elements)) return j;
         } catch (e) { console.log('overpass failed', url, e?.name, e?.message); }
       }
