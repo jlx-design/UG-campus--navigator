@@ -59,6 +59,11 @@ function renderMap({ lng0, lng1, lat0, lat1, W, H, aspect, cls, tagScale = 1, se
   const lake = smooth(P(VOLTA_LAKE), true), river = smooth(P(VOLTA_RIVER), false);
   const [lx, ly] = px(0.03, 6.86), [tx, ty] = px(0.95, 7.0), [cx2, cy2] = px(-3.7, 6.6);
   const vis = (x, y) => x > W * 0.12 && x < W * 0.88 && y > H * 0.1 && y < H * 0.9;
+  // Scenery: seeded trees and town blocks (decorative).
+  let seed = 11; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const coastY = x => { for (let i = 1; i < pts.length; i++) if (pts[i][0] >= x) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; return y0 + (y1 - y0) * (x - x0) / (x1 - x0 || 1); } return pts[pts.length - 1][1]; };
+  const lakeP = P(VOLTA_LAKE);
+  const inLake = (x, y) => { let c = false; for (let i = 0, j = lakeP.length - 1; i < lakeP.length; j = i++) { const [xi, yi] = lakeP[i], [xj, yj] = lakeP[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
   const at = Object.fromEntries(campuses.map(c => [c.id, px(c.center[0], c.center[1])]));
   const order = ['knust', 'ucc', 'ug', 'uhas'].filter(i => at[i]).concat(campuses.map(c => c.id).filter(i => !['knust', 'ucc', 'ug', 'uhas'].includes(i)));
   let route = ''; let len = 0;
@@ -71,33 +76,63 @@ function renderMap({ lng0, lng1, lat0, lat1, W, H, aspect, cls, tagScale = 1, se
     let px0 = x0, py0 = y0; for (let t = 0.02; t <= 1.0001; t += 0.02) { const a = (1 - t) ** 2, b2 = 2 * (1 - t) * t, c2 = t * t; const qx = a * x0 + b2 * cx + c2 * x, qy = a * y0 + b2 * cy + c2 * y; len += Math.hypot(qx - px0, qy - py0); px0 = qx; py0 = qy; }
   });
   len = Math.ceil(len) + 4;
+  const near = (x, y, d) => Object.values(at).some(([ax, ay]) => Math.hypot(ax - x, ay - y) < d);
+  let trees = '';
+  for (let k = 0; k < 70 * (W / 600); k++) {
+    const cx0 = rnd() * W, cy0 = rnd() * H; const n = 2 + Math.floor(rnd() * 4);
+    for (let j = 0; j < n; j++) { const x = cx0 + (rnd() - .5) * 34 * tagScale, y = cy0 + (rnd() - .5) * 22 * tagScale, rr = (4 + rnd() * 3.5) * tagScale;
+      if (y > coastY(x) - 10 * tagScale || inLake(x, y) || near(x, y, 78 * tagScale)) continue;
+      trees += `<g><circle class="tree-d" cx="${x.toFixed(1)}" cy="${(y + rr * .35).toFixed(1)}" r="${rr.toFixed(1)}"/><circle class="tree" cx="${(x - rr * .2).toFixed(1)}" cy="${y.toFixed(1)}" r="${(rr * .82).toFixed(1)}"/></g>`; }
+  }
+  let towns = '';
+  Object.values(at).forEach(([ax, ay]) => {
+    for (let j = 0; j < 14; j++) { const a = rnd() * Math.PI * 2, d = (40 + rnd() * 36) * tagScale, x = ax + Math.cos(a) * d, y = ay + Math.sin(a) * d * .8;
+      if (y > coastY(x) - 6 || inLake(x, y)) continue; const w = (7 + rnd() * 7) * tagScale, h = (6 + rnd() * 5) * tagScale;
+      towns += `<rect class="block" x="${(x - w / 2).toFixed(1)}" y="${(y - h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${(1.5 * tagScale).toFixed(1)}"/>`; }
+  });
+  let roads = '';
+  Object.values(at).forEach(([ax, ay]) => {
+    for (let j = 0; j < 3; j++) { const a = rnd() * Math.PI * 2; let x = ax, y = ay; const ptsR = [[x, y]];
+      for (let k = 0; k < 5; k++) { const ang = a + (rnd() - .5) * .7; x += Math.cos(ang) * 46 * tagScale; y += Math.sin(ang) * 46 * tagScale; if (y > coastY(x) - 4) break; ptsR.push([x, y]); }
+      if (ptsR.length > 2) roads += `<path d="${smooth(ptsR, false)}"/>`; }
+  });
+  // Stop markers along the route, between campuses.
+  let stops = '';
+  order.forEach((id, i) => { if (!i) return; const [x0, y0] = at[order[i - 1]], [x, y] = at[id]; const mx = (x0 + x) / 2, my = (y0 + y) / 2, dx = x - x0, dy = y - y0; const cx = Math.round(mx - dy * 0.25), cy = Math.round(my + dx * 0.25);
+    [1 / 3, 2 / 3].forEach(t => { const qx = (1 - t) ** 2 * x0 + 2 * (1 - t) * t * cx + t * t * x, qy = (1 - t) ** 2 * y0 + 2 * (1 - t) * t * cy + t * t * y;
+      stops += `<circle class="stop" cx="${qx.toFixed(1)}" cy="${qy.toFixed(1)}" r="${(4.6 * tagScale).toFixed(1)}" stroke-width="${(2.6 * tagScale).toFixed(1)}"/>`; }); });
+
   // Each campus is marked by its own badge, with the name and town underneath.
   const r = 30 * tagScale, fs = 18 * tagScale, fs2 = 12.5 * tagScale;
   const pins = campuses.map(c => {
-    const [x, y] = at[c.id]; const ty = y + r + 21 * tagScale;
+    const [x, y] = at[c.id]; const cw = Math.max(c.short.length * fs * .66, c.campusName.length * fs2 * .56) + 20 * tagScale, ch = 40 * tagScale, cy0 = y + r + 10 * tagScale;
     return `<a class="pin" data-id="${esc(c.id)}" data-ll="${c.center[1]},${c.center[0]}" href="./${esc(c.id)}/" style="--c:${esc(c.brand.accent)}" aria-label="${esc(c.short)}, ${esc(c.university)}, ${esc(c.campusName)}">
-        <circle class="halo" cx="${x}" cy="${y}" r="${r + 9 * tagScale}"/>
+        <circle class="halo" cx="${x}" cy="${y}" r="${r + 12 * tagScale}"/>
+        <path class="tip" d="M${x - 9 * tagScale} ${y + r - 4 * tagScale} L${x} ${y + r + 9 * tagScale} L${x + 9 * tagScale} ${y + r - 4 * tagScale} Z"/>
+        <circle class="ring" cx="${x}" cy="${y}" r="${r + 3.5 * tagScale}"/>
         <image href="./${esc(c.id)}/icons/logo.png" x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}"/>
-        <text class="name" x="${x}" y="${ty}" font-size="${fs}">${esc(c.short)}</text><text class="city" x="${x}" y="${ty + 16 * tagScale}" font-size="${fs2}">${esc(c.campusName)}</text></a>`;
+        <rect class="card" x="${(x - cw / 2).toFixed(1)}" y="${cy0.toFixed(1)}" width="${cw.toFixed(1)}" height="${ch.toFixed(1)}" rx="${(9 * tagScale).toFixed(1)}"/>
+        <text class="name" x="${x}" y="${(cy0 + 18 * tagScale).toFixed(1)}" font-size="${fs}">${esc(c.short)}</text><text class="city" x="${x}" y="${(cy0 + 33 * tagScale).toFixed(1)}" font-size="${fs2}">${esc(c.campusName)}</text></a>`;
   }).join('\n      ');
   const [sx, sy] = px(sea[0], sea[1]);
   const mid = `m-${cls}`;
   return `<svg class="${cls}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="${aspect}" role="group" aria-label="Map of southern Ghana with the campuses. Select one to open its app.">
       <defs><mask id="${mid}" maskUnits="userSpaceOnUse"><path class="reveal" d="${route}" style="--len:${len}" stroke="#fff" fill="none" stroke-width="${14 * tagScale}"/></mask></defs>
       <path class="land" d="${land}" aria-hidden="true"/>
-      <g class="contours" aria-hidden="true">${contours}</g><g class="swell" aria-hidden="true">${swell}</g>
+      <g class="swell" aria-hidden="true">${swell}</g>
       <clipPath id="land-${cls}"><path d="${land}"/></clipPath>
       <g clip-path="url(#land-${cls})" aria-hidden="true"><path class="abroad" d="${togoFill}"/><path class="abroad" d="${civFill}"/></g>
       <path class="border" d="${smooth(togo, false)}" clip-path="url(#land-${cls})" aria-hidden="true"/><path class="border" d="${smooth(civ, false)}" clip-path="url(#land-${cls})" aria-hidden="true"/>
       <path class="river" d="${river}" aria-hidden="true" stroke-width="${2.2 * tagScale}"/><path class="lake" d="${lake}" aria-hidden="true"/>
       <path class="coast" d="${coast}" aria-hidden="true"/>
+      <g class="minor-roads" aria-hidden="true" stroke-width="${3 * tagScale}">${roads}</g><g class="towns" aria-hidden="true">${towns}</g><g class="trees" aria-hidden="true">${trees}</g>
       ${vis(lx, ly) ? '' : '<!--'}<text class="lake-label" x="${lx}" y="${ly}" aria-hidden="true" font-size="${11.5 * tagScale}">Lake Volta</text>${vis(lx, ly) ? '' : '-->'}
       ${vis(tx, ty) ? `<text class="country" x="${tx}" y="${ty}" aria-hidden="true" font-size="${10.5 * tagScale}">TOGO</text>` : ''}
       ${vis(cx2, cy2) ? `<text class="country" x="${cx2}" y="${cy2}" aria-hidden="true" font-size="${10.5 * tagScale}">CÔTE D'IVOIRE</text>` : ''}
       <text class="sea-label" x="${sx}" y="${sy}" aria-hidden="true" font-size="${15 * tagScale}">Gulf of Guinea</text>
-      <path class="road-case" d="${route}" aria-hidden="true" stroke-width="${7 * tagScale}"/><path class="road" d="${route}" aria-hidden="true" stroke-width="${4 * tagScale}"/>
-      <path class="route" d="${route}" mask="url(#${mid})" aria-hidden="true" stroke-width="${4.5 * tagScale}" stroke-dasharray="0 ${11 * tagScale}"/>
-      <circle class="traveller" r="${5.5 * tagScale}" aria-hidden="true"><animateMotion dur="14s" begin="2.9s" repeatCount="indefinite" path="${route}" keyPoints="0;1;0" keyTimes="0;.5;1" calcMode="linear"/></circle>
+      <path class="route-glow" d="${route}" mask="url(#${mid})" aria-hidden="true" stroke-width="${16 * tagScale}"/><path class="route-case" d="${route}" mask="url(#${mid})" aria-hidden="true" stroke-width="${10 * tagScale}"/>
+      <path class="route" d="${route}" mask="url(#${mid})" aria-hidden="true" stroke-width="${6.5 * tagScale}"/>
+      <g class="stops" mask="url(#${mid})" aria-hidden="true">${stops}</g>>
       ${pins}
     </svg>`;
 }
