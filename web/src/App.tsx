@@ -1,3 +1,4 @@
+import { Gate } from './components/Gate';
 import { FEATURES } from './config';
 import { prefetchEvents, warmSavedFlyers } from './lib/campusEvents';
 import { playChime } from './lib/sound';
@@ -103,7 +104,7 @@ function Shell() {
   const mapApi = useRef<MapApi | null>(null);
   const [filter, setFilter] = useState<string | null>(null);
   const [siteId, setSiteId] = useState<string>('main');
-  const { toastMsg, navigating, selectedId, byId, categories } = useStore();
+  const { toastMsg, navigating, selectedId, byId, categories, user } = useStore();
   // Destination colour: on the map, the selected place lends the app its colour. Navigate sets its own
   // (deepening as you walk); every other screen fades back to the person's accent.
   useEffect(() => {
@@ -119,16 +120,20 @@ function Shell() {
   const activeTab = TAB_OF[top] || 'me';
 
   let page: React.ReactNode = null;
-  if (top === 'fresher') page = <Fresher seg={seg} />;
-  else if (top === 'guide') page = <Fresher seg={['fresher']} />;
-  else if (top === 'updates') page = <Updates seg={seg} />;
-  else if (top === 'assistant') page = <Assistant />;
-  else if (top === 'schedule' && seg[1] === 'exams') page = <Exams />;
-  else if (top === 'schedule') page = <Schedule />;
-  else if (top === 'gpa') page = <Gpa />;
-  else if (top === 'details') page = <MyDetails />;
+  const G = (feature: string, icon: string, blurb: string, el: React.ReactNode, preview = false, extra?: React.ReactNode) => <Gate feature={feature} icon={icon} blurb={blurb} preview={preview} extra={extra}>{el}</Gate>;
+  const sos = <a className="gate-sos" href="#/emergency"><Icon name="sos" />Emergency contacts (no account needed)</a>;
+  const guideBlurb = 'The first-year guide, campus services and checklists are for members. It only takes a minute.';
+  if (top === 'fresher') page = G('the Guide', 'book', guideBlurb, <Fresher seg={seg} />, true, sos);
+  else if (top === 'guide') page = G('the Guide', 'book', guideBlurb, <Fresher seg={['fresher']} />, true, sos);
+  else if (top === 'updates') page = G('Updates', 'bell', 'Campus news, events and announcements, with alerts for what matters to you.', <Updates seg={seg} />, true);
+  else if (top === 'assistant') page = G('Campus AI', 'sparkle', 'Ask anything about campus life and get answers with directions to the right place.', <Assistant />);
+  else if (top === 'schedule' && seg[1] === 'exams') page = G('Exams', 'calendar', 'Keep your exam dates in one place, with reminders before each paper.', <Exams />);
+  else if (top === 'schedule') page = G('your Schedule', 'calendar', 'Your timetable with reminders before each class, saved to your account.', <Schedule />);
+  else if (top === 'gpa') page = G('the GPA calculator', 'calc', 'Track your grades and GPA each semester, saved to your account.', <Gpa />);
+  else if (top === 'details') page = G('My details', 'idcard', 'Your programme, level and hall, so the app can tailor itself to you.', <MyDetails />);
   else if (top === 'emergency') page = <Emergency />;
-  else if (top === 'shuttles') page = <Shuttles />;
+  else if (top === 'shuttles') page = G('Shuttles', 'bus', 'Live campus shuttle positions and stops.', <Shuttles />);
+  else if (top === 'navigate') page = user ? null : G('Directions', 'walk', 'Step-by-step walking directions along real footpaths, with voice guidance.', null);
   else if (top === 'welcome') page = <Welcome />;
   else if (top === 'admin') page = <Admin tab={(seg[1] as any) || 'overview'} />;
   else if (!isMap) page = <Account top={top === 'profile' ? 'me' : top} params={params} />;
@@ -139,7 +144,7 @@ function Shell() {
       <MapView visible={isMap} apiRef={mapApi} filter={top === 'map' || top === 'explore' ? filter : null} site={siteId} />
       {FEATURES.placeColors && <div className="place-wash" aria-hidden="true" />}
       {(top === 'map' || top === 'explore') && <ExploreOverlay mapApi={mapApi} filter={filter} setFilter={setFilter} siteId={siteId} setSiteId={setSiteId} />}
-      {top === 'navigate' && <NavigateOverlay mapApi={mapApi} />}
+      {top === 'navigate' && user && <NavigateOverlay mapApi={mapApi} />}
       {top === 'follow' && <Suspense fallback={null}><Follow mapApi={mapApi} token={seg[1] || ''} /></Suspense>}
       {page && <Suspense fallback={<div className="screen"><span className="spinner" /></div>}><div className="page" key={top}>{page}</div></Suspense>}
       {!(navigating && top === 'navigate') && top !== 'welcome' && (

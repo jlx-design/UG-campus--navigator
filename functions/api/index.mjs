@@ -132,6 +132,7 @@ async function orsFetch(from, to) {
 async function route(req) {
   if (!env.ORS_API_KEY) return fail(req, 503, 'routing_not_configured', 'Walking directions are not configured on the server yet.');
   const user = await getUser(req);
+  if (!user?.sub) return fail(req, 401, 'sign_in_required', 'Create a free account or sign in to get walking directions.');
   if (!(await rateLimit(`route:${clientKey(req, user)}`, 240))) return fail(req, 429, 'rate_limited', 'Too many route requests. Please wait a little and try again.');
   const { from, to } = await readJson(req, 2000);
   if (!Array.isArray(from) || !Array.isArray(to) || !inArea(from) || !inArea(to))
@@ -268,7 +269,8 @@ async function assistant(req) {
   const provider = aiProvider();
   if (!provider) return fail(req, 503, 'ai_not_configured', 'The AI assistant is not configured on the server yet.');
   const user = await getUser(req);
-  const limit = user ? 60 : 20;
+  if (!user?.sub) return fail(req, 401, 'sign_in_required', 'Create a free account or sign in to use Campus AI.');
+  const limit = 60;
   if (!(await rateLimit(`ai:${clientKey(req, user)}`, limit))) return fail(req, 429, 'rate_limited', 'You have reached the hourly question limit. Please try again later.');
   const { messages } = await readJson(req, 24000);
   if (!Array.isArray(messages) || !messages.length) return fail(req, 400, 'invalid_request', 'No question was provided.');

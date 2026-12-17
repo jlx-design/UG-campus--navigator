@@ -1,3 +1,4 @@
+import { afterAuth } from '../components/Gate';
 import { InstallMenuItem } from '../components/Install';
 import { OfflineMapCard } from '../components/OfflineMap';
 import { APP_NAME, CAMPUS } from '../config';
@@ -54,13 +55,13 @@ export function Login() {
   const { user, toast } = useStore();
   const [email, setEmail] = useState(''); const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [verify, setVerify] = useState<string | null>(null);
-  useEffect(() => { if (user) go('#/me'); }, [user]);
+  useEffect(() => { if (user) go(afterAuth()); }, [user]);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr(''); setBusy(true);
-    try { const r = await signIn(email.trim(), pw); if ('verify' in r) setVerify(r.verify); else { toast('Welcome back'); go('#/me'); } }
+    try { const r = await signIn(email.trim(), pw); if ('verify' in r) setVerify(r.verify); else { toast('Welcome back'); go(afterAuth()); } }
     catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
-  if (verify) return <AuthShell title="Verify your email"><VerifyStep email={verify} onDone={() => { toast('Signed in'); go('#/me'); }} /></AuthShell>;
+  if (verify) return <AuthShell title="Verify your email"><VerifyStep email={verify} onDone={() => { toast('Signed in'); go(afterAuth()); }} /></AuthShell>;
   return (
     <AuthShell title="Welcome back" sub="Sign in to sync your timetable, saved places and preferences.">
       <form onSubmit={submit} noValidate>
@@ -78,16 +79,16 @@ export function Register() {
   const { user, toast } = useStore();
   const [name, setName] = useState(''); const [email, setEmail] = useState(''); const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [verify, setVerify] = useState<string | null>(null);
-  useEffect(() => { if (user) go('#/me'); }, [user]);
+  useEffect(() => { if (user) go(afterAuth()); }, [user]);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr('');
     if (name.trim().length < 2) { setErr('Please enter your name.'); return; }
     if (pw.length < 8) { setErr('Use at least 8 characters for your password.'); return; }
     setBusy(true);
-    try { const r = await signUp(name.trim(), email.trim(), pw); if ('verify' in r) setVerify(r.verify); else go('#/me'); }
+    try { const r = await signUp(name.trim(), email.trim(), pw); if ('verify' in r) setVerify(r.verify); else go(afterAuth()); }
     catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
-  if (verify) return <AuthShell title="Check your email" sub="One last step to secure your account."><VerifyStep email={verify} onDone={() => { toast('Account ready — welcome!'); go('#/me'); }} /></AuthShell>;
+  if (verify) return <AuthShell title="Check your email" sub="One last step to secure your account."><VerifyStep email={verify} onDone={() => { toast('Account ready — welcome!'); go(afterAuth()); }} /></AuthShell>;
   return (
     <AuthShell title="Create your account" sub="Free. Exploring the map never needs an account.">
       <form onSubmit={submit} noValidate>
