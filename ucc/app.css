@@ -2081,3 +2081,19 @@ html, body { overflow: hidden; overscroll-behavior: none; }
 .site-switch { align-self: center; display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; }
 .site-switch button { border: 0; background: transparent; color: var(--text-2); font: inherit; font-weight: 700; font-size: .82rem; padding: 6px 14px; border-radius: 999px; cursor: pointer; }
 .site-switch button[aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
+
+/* Members-only features: blurred glimpse + sign-up card */
+.gate { position: relative; min-height: 100dvh; }
+.gate-preview { filter: blur(7px) saturate(.9); opacity: .7; pointer-events: none; user-select: none; max-height: 100dvh; overflow: hidden; }
+.gate-backdrop { position: absolute; inset: 0; display: grid; place-items: center; color: color-mix(in srgb, var(--accent) 14%, transparent); }
+.gate-backdrop svg { width: 46vmin; height: 46vmin; }
+.gate-card { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); width: min(92vw, 400px); padding: 26px 22px 18px; border-radius: 26px; display: grid; gap: 10px; text-align: center; z-index: 5; }
+.gate-card .gate-ic { justify-self: center; width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.gate-card .gate-ic svg { width: 26px; height: 26px; }
+.gate-card h2 { margin: 4px 0 0; font: 700 1.3rem/1.2 var(--display); letter-spacing: -.01em; }
+.gate-card p { margin: 0 0 6px; color: var(--text-2); line-height: 1.45; }
+.gate-card .btn { justify-content: center; width: 100%; }
+.gate-back { margin-top: 2px; color: var(--text-3); font-size: .88rem; }
+.on-map .gate { position: fixed; inset: 0; z-index: 30; background: color-mix(in srgb, var(--bg) 35%, transparent); }
+.gate-sos { display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: var(--danger, #b42318); font-weight: 600; font-size: .9rem; }
+.gate-sos svg { width: 17px; height: 17px; }
