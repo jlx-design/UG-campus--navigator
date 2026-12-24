@@ -1,0 +1,130 @@
+// The Legon manner, taken from the owner's photos of campus: white walls, clay-tile roofs on dark eaves, tall brown
+// louvred shutters, round-arched entrances under an upper verandah, stone footings, blue name boards on posts; and the
+// long hostel blocks with a balcony grid. Outlines are real map outlines; doors and windows are representative.
+import { Mesh, P2, RGB, V3 } from './mesh';
+import { courtRoof, hipRoof, SignFn, STYLES } from './building';
+
+const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
+const WHITE = hex('#f6f2ea'), SHADE = hex('#ded8cc'), DARK = hex('#2a201b'), LOUVRE = hex('#3f2d25'), STONE = hex('#c39a63'), CAP = hex('#cfc7b8'), FLOORC = hex('#b9ab98'), GLASS = hex('#232a33'), AC = hex('#dcdcd8');
+const F = 3.3;
+export interface LegonOpts { levels: number; seed: number; name?: string; kind: string; area: number; sign: SignFn | null; /** Which wall holds the entrance; the longest if not given. */ front?: number }
+
+type Pt = (s: number, z: number, d: number) => V3;
+/** One wall seen from outside: s runs left to right, d outwards. */
+function frame(a: P2, b: P2) {
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]), u: P2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], n: P2 = [u[1], -u[0]];
+  const P: Pt = (s, z, d) => [a[0] + u[0] * s + n[0] * d, a[1] + u[1] * s + n[1] * d, z];
+  return { L, P };
+}
+function kit(m: Mesh, P: Pt) {
+  const face = (s0: number, s1: number, z0: number, z1: number, d: number, c: RGB, mat = 2) => { if (s1 - s0 > 0.01 && z1 - z0 > 0.01) m.quad(P(s0, z0, d), P(s1, z0, d), P(s1, z1, d), P(s0, z1, d), c, mat); };
+  const flat = (s0: number, s1: number, z: number, d0: number, d1: number, c: RGB, mat = 0, up = true) => up ? m.quad(P(s0, z, d1), P(s1, z, d1), P(s1, z, d0), P(s0, z, d0), c, mat) : m.quad(P(s0, z, d0), P(s1, z, d0), P(s1, z, d1), P(s0, z, d1), c, mat);
+  const side = (s: number, z0: number, z1: number, d0: number, d1: number, c: RGB, right: boolean, mat = 2) => right ? m.quad(P(s, z0, d1), P(s, z0, d0), P(s, z1, d0), P(s, z1, d1), c, mat) : m.quad(P(s, z0, d0), P(s, z0, d1), P(s, z1, d1), P(s, z1, d0), c, mat);
+  /** Solid bar standing off the wall. */
+  const bar = (s0: number, s1: number, z0: number, z1: number, d0: number, d1: number, c: RGB, mat = 0) => { face(s0, s1, z0, z1, d1, c, mat); flat(s0, s1, z1, d0, d1, c, mat); flat(s0, s1, z0, d0, d1, c, mat, false); side(s0, z0, z1, d0, d1, c, false, mat); side(s1, z0, z1, d0, d1, c, true, mat); };
+  /** Inner faces of an opening going `t` into the wall. */
+  const reveal = (s0: number, s1: number, z0: number, z1: number, t: number) => { side(s0, z0, z1, -t, 0, SHADE, true); side(s1, z0, z1, -t, 0, SHADE, false); flat(s0, s1, z0, -t, 0, SHADE, 2); flat(s0, s1, z1, -t, 0, SHADE, 2, false); };
+  return { face, flat, side, bar, reveal };
+}
+type K = ReturnType<typeof kit>;
+
+/** Wall panel with a row of openings cut out: solid below, above and between. */
+function panel(k: K, s0: number, s1: number, z0: number, z1: number, d: number, holes: [number, number][], h0: number, h1: number) {
+  if (!holes.length) return k.face(s0, s1, z0, z1, d, WHITE);
+  k.face(s0, s1, z0, h0, d, WHITE); k.face(s0, s1, h1, z1, d, WHITE); let at = s0;
+  for (const [a, b] of holes) { k.face(at, a, h0, h1, d, WHITE); at = b; } k.face(at, s1, h0, h1, d, WHITE);
+}
+
+function shutters(k: K, a: number, b: number, z0: number, z1: number, h: number) {
+  k.reveal(a, b, z0, z1, 0.18); const mid = (a + b) / 2;
+  if (h % 5 === 1) { // open: leaves folded back on the wall, glass behind bars
+    k.face(a, b, z0, z1, -0.18, GLASS, 1); k.bar(a - (mid - a) - 0.03, a - 0.03, z0, z1, 0, 0.06, LOUVRE, 24); k.bar(b + 0.03, b + (b - mid) + 0.03, z0, z1, 0, 0.06, LOUVRE, 24);
+    for (const s of [mid, a + 0.04, b - 0.04]) k.face(s - 0.03, s + 0.03, z0, z1, -0.12, DARK, 0); k.face(a, b, (z0 + z1) / 2 - 0.03, (z0 + z1) / 2 + 0.03, -0.12, DARK, 0);
+  } else { k.face(a, mid - 0.015, z0, z1, -0.08, LOUVRE, 24); k.face(mid + 0.015, b, z0, z1, -0.08, LOUVRE, 24); k.face(mid - 0.015, mid + 0.015, z0, z1, -0.12, DARK, 0); }
+  k.bar(a - 0.08, b + 0.08, z0 - 0.09, z0, 0, 0.1, CAP);
+}
+function airCon(k: K, s: number, z: number) { k.bar(s, s + 0.85, z, z + 0.6, 0.1, 0.45, AC); k.face(s + 0.08, s + 0.55, z + 0.06, z + 0.54, 0.46, hex('#8b8d8c'), 0); }
+
+/** Plain stretch of wall: shutters in every bay, a stone footing and a dark line under the eaves. */
+function plain(m: Mesh, P: Pt, s0: number, s1: number, levels: number, top: number, seed: number, from = 0) {
+  const k = kit(m, P), L = s1 - s0, bays = Math.max(0, Math.floor((L - 0.8) / 2.9));
+  for (let f = from; f < levels; f++) {
+    const z0 = f ? f * F + 0.2 : 0, z1 = f === levels - 1 ? top : (f + 1) * F + 0.2, base = f * F + 0.2, holes: [number, number][] = [], slim = (seed + f) % 4 === 2;
+    for (let i = 0; i < bays; i++) { const c = s0 + (L * (i + 0.5)) / bays, w = slim ? 0.4 : 0.58; holes.push([c - w, c + w]); }
+    const h0 = base + (slim ? 1.0 : 0.8), h1 = base + 2.6; panel(k, s0, s1, z0, z1, 0, holes, h0, h1);
+    holes.forEach(([a, b], i) => { const h = (seed * 7 + f * 13 + i * 5) % 41; shutters(k, a, b, h0, h1, h); if (h % 9 === 4 && L / bays > 2.7) airCon(k, b + 0.22, h0 - 0.1); });
+  }
+  if (!from) k.bar(s0, s1, 0, 0.5, 0, 0.08, STONE, 22);
+}
+
+/** Round arches at ground level opening on a deep porch, with a verandah of square posts above. */
+function entrance(m: Mesh, P: Pt, s0: number, s1: number, levels: number, top: number, bays: number) {
+  const k = kit(m, P), W = (s1 - s0) / bays, R = Math.min(1.6, W * 0.42), sp = 1.15, D = 2.6, first = levels > 1 ? F + 0.2 : top, N = 12;
+  for (let i = 0; i < bays; i++) {
+    const a = s0 + i * W, c = a + W / 2; k.face(a, c - R, 0, first, 0, WHITE); k.face(c + R, a + W, 0, first, 0, WHITE);
+    k.side(c - R, 0, sp, -0.55, 0, SHADE, true); k.side(c + R, 0, sp, -0.55, 0, SHADE, false);
+    for (let j = 0; j < N; j++) { const t0 = Math.PI * (1 - j / N), t1 = Math.PI * (1 - (j + 1) / N), x0 = c + R * Math.cos(t0), x1 = c + R * Math.cos(t1), y0 = sp + R * Math.sin(t0), y1 = sp + R * Math.sin(t1);
+      m.quad(P(x0, y0, 0), P(x1, y1, 0), P(x1, first, 0), P(x0, first, 0), WHITE, 2); m.quad(P(x0, y0, 0), P(x0, y0, -0.55), P(x1, y1, -0.55), P(x1, y1, 0), SHADE, 2); }
+    const door = i === Math.floor(bays / 2), hw = door ? 1.0 : 0.7; // porch back wall
+    if (door) { k.face(c - hw, c + hw, 0.12, 2.6, -D + 0.02, LOUVRE, 24); k.face(c - 0.55, c + 0.55, 0.12, 2.3, -D + 0.04, GLASS, 1); k.face(c - 0.03, c + 0.03, 0.12, 2.3, -D + 0.06, DARK, 0); }
+    else k.face(c - hw, c + hw, 0.9, 2.6, -D + 0.02, LOUVRE, 24);
+  }
+  k.face(s0, s1, 0, first, -D, SHADE); k.flat(s0, s1, 0.12, -D, 0.35, FLOORC, 12); k.face(s0, s1, 0, 0.12, 0.35, CAP, 0); k.flat(s0, s1, first - 0.05, -D, -0.02, SHADE, 2, false); k.side(s0, 0, first, -D, 0, SHADE, true); k.side(s1, 0, first, -D, 0, SHADE, false);
+  for (let f = 1; f < levels; f++) {
+    const z = f * F + 0.2, end = f === levels - 1 ? top : z + F, rail = z + 1.0, head = Math.min(end - 0.2, z + 2.85), D2 = 1.7, p = 0.24;
+    k.face(s0, s1, z, rail, 0, WHITE); k.bar(s0, s1, rail, rail + 0.09, -0.12, 0.12, DARK); k.face(s0, s1, head, end, 0, WHITE); k.flat(s0, s1, head, -D2, 0, SHADE, 2, false); k.face(s0, s1, z, head, -D2, SHADE); k.flat(s0, s1, z, -D2, 0, FLOORC, 0);
+    for (let i = 0; i <= bays; i++) { const s = Math.max(s0 + p, Math.min(s1 - p, s0 + i * W)); k.face(s - p, s + p, rail, head, 0, WHITE); k.side(s - p, rail, head, -0.45, 0, SHADE, false); k.side(s + p, rail, head, -0.45, 0, SHADE, true); }
+    k.side(s0, z, head, -D2, 0, SHADE, true); k.side(s1, z, head, -D2, 0, SHADE, false);
+    for (let i = 0; i < bays; i++) for (const e of [0.3, 0.7]) { const c = s0 + (i + e) * W; k.face(c - 0.5, c + 0.5, z + 0.9, z + 2.45, -D2 + 0.02, LOUVRE, 24); }
+  }
+}
+
+/** Verandah on slim posts, along the inside of a courtyard. */
+function verandah(m: Mesh, P: Pt, L: number, levels: number, top: number) {
+  const k = kit(m, P), bays = Math.max(1, Math.round(L / 3.2)), W = L / bays, D = 1.6;
+  for (let f = 0; f < levels; f++) {
+    const z = f ? f * F + 0.2 : 0, end = f === levels - 1 ? top : (f + 1) * F + 0.2, rail = f ? z + 1.0 : 0.15, head = end - 0.45;
+    k.face(0, L, z, rail, 0, WHITE); if (f) k.bar(0, L, rail, rail + 0.08, -0.1, 0.1, DARK); k.face(0, L, head, end, 0, WHITE); k.flat(0, L, head, -D, 0, SHADE, 2, false); k.face(0, L, z, head, -D, SHADE); k.flat(0, L, z + 0.1, -D, 0, FLOORC, 12);
+    for (let i = 0; i <= bays; i++) { const s = Math.max(0.16, Math.min(L - 0.16, i * W)); k.face(s - 0.16, s + 0.16, rail, head, 0, WHITE); k.side(s - 0.16, rail, head, -0.32, 0, SHADE, false); k.side(s + 0.16, rail, head, -0.32, 0, SHADE, true); }
+    for (let i = 0; i < bays; i++) { const c = (i + 0.5) * W, dr = (i + f) % 3 === 0; k.face(c - 0.5, c + 0.5, z + (dr ? 0.1 : 0.95), z + 2.5, -D + 0.02, LOUVRE, 24); }
+  }
+}
+
+/** Hostel block face: a grid of deep balconies between white fins, coloured dado, shuttered ground floor. */
+function grid(m: Mesh, P: Pt, L: number, levels: number, top: number, tint: RGB) {
+  const k = kit(m, P), bays = Math.max(1, Math.round((L - 0.6) / 3.5)), W = L / bays, D = 1.5;
+  k.face(0, L, 0, 0.35, -1.1, CAP); k.face(0, L, 0.35, F + 0.2, -1.1, LOUVRE, 24); k.flat(0, L, F + 0.2, -1.1, 0, SHADE, 2, false); k.flat(0, L, 0.06, -1.1, 0.3, FLOORC, 12);
+  for (let i = 0; i <= bays; i += 2) { const s = Math.max(0.2, Math.min(L - 0.2, i * W)); k.bar(s - 0.2, s + 0.2, 0, F + 0.2, -0.45, -0.02, WHITE, 2); }
+  for (let f = 1; f < levels; f++) {
+    const z = f * F + 0.2, end = f === levels - 1 ? top : z + F;
+    k.face(0, L, z, z + 1.05, 0, WHITE); k.flat(0, L, z + 1.05, -0.14, 0, WHITE, 2); k.face(0, L, z + 2.85, end, 0, WHITE); k.flat(0, L, z + 2.85, -D, 0, SHADE, 2, false);
+    k.face(0, L, z + 1.0, z + 1.5, -D, tint); k.face(0, L, z + 1.5, z + 2.85, -D, SHADE);
+    for (let i = 0; i < bays; i++) { const a = i * W, c = a + W / 2; k.face(c - W * 0.36, c + W * 0.1, z + 1.35, z + 2.5, -D + 0.02, GLASS, 1); k.face(c + W * 0.16, c + W * 0.38, z + 1, z + 2.5, -D + 0.02, LOUVRE, 24);
+      for (const e of [0.2, 0.62]) k.face(a + W * e, a + W * (e + 0.2), z + 0.2, z + 0.27, 0.01, DARK, 0);
+      k.side(a + 0.09, z + 1.05, z + 2.85, -D, 0, SHADE, true); if (i) k.side(a - 0.09, z + 1.05, z + 2.85, -D, 0, SHADE, false); k.face(a - (i ? 0.09 : 0), a + 0.09, z + 1.05, z + 2.85, 0, WHITE); }
+    k.face(L - 0.09, L, z + 1.05, z + 2.85, 0, WHITE); k.side(L - 0.09, z + 1.05, z + 2.85, -D, 0, SHADE, false);
+  }
+}
+
+/** Blue board on two posts, like the one at Akuafo Hall. */
+function board(m: Mesh, P: Pt, s: number, d: number, uv: [number, number, number, number]) {
+  const k = kit(m, P), steel = hex('#8d8f90'); for (const x of [s - 1.55, s + 1.55]) k.bar(x - 0.035, x + 0.035, 0, 1.75, d - 0.04, d + 0.03, steel); k.bar(s - 1.55, s + 1.55, 1.68, 1.75, d - 0.04, d + 0.03, steel);
+  k.face(s - 1.48, s + 1.48, 1.12, 1.6, d, hex('#22408c'), 0); m.quadUV(P(s - 1.48, 1.12, d + 0.02), P(s + 1.48, 1.12, d + 0.02), P(s + 1.48, 1.6, d + 0.02), P(s - 1.48, 1.6, d + 0.02), [1, 1, 1], 10, uv); m.quad(P(s + 1.48, 1.12, d - 0.03), P(s - 1.48, 1.12, d - 0.03), P(s - 1.48, 1.6, d - 0.03), P(s + 1.48, 1.6, d - 0.03), hex('#22408c'), 0);
+}
+
+export const isBlock = (levels: number, area: number) => levels >= 4 && area > 260;
+export function longest(r: P2[]) { let i = 0, best = 0; r.forEach((p, k) => { const q = r[(k + 1) % r.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L > best) { best = L; i = k; } }); return i; }
+
+export function buildLegon(m: Mesh, outer: P2[], holes: P2[][], o: LegonOpts) {
+  const levels = Math.max(1, Math.min(10, Math.round(o.levels))), top = levels * F + 0.25, front = o.front ?? longest(outer), block = isBlock(levels, o.area), tint = [hex('#e8c98a'), hex('#9fc7a4'), hex('#e8c98a')][o.seed % 3];
+  outer.forEach((a, i) => {
+    const b = outer[(i + 1) % outer.length], { L, P } = frame(a, b); if (L < 0.3) return;
+    if (block && L > 12) { grid(m, P, L, levels, top, tint); }
+    else if (i === front && L > 11 && o.area > 110) {
+      const bays = L > 26 ? 5 : 3, w = Math.min(L - 3, bays * 3.7), s0 = (L - w) / 2; entrance(m, P, s0, s0 + w, levels, top, bays); plain(m, P, 0, s0, levels, top, o.seed + i); plain(m, P, s0 + w, L, levels, top, o.seed + i + 3);
+    } else plain(m, P, 0, L, levels, top, o.seed + i);
+    if (i === front && o.name && o.sign && L > 5) { const uv = o.sign(o.name); if (uv) board(m, P, Math.min(L - 2, L / 2 + Math.min(L * 0.3, 5)), 3.6, uv); }
+  });
+  for (const h of holes) h.forEach((a, i) => { const { L, P } = frame(a, h[(i + 1) % h.length]); if (L > 5) verandah(m, P, L, levels, top); else if (L > 0.3) plain(m, P, 0, L, levels, top, o.seed + i); });
+  const st = { ...STYLES.generic, trim: hex('#3a2a22') }; if (holes.length) courtRoof(m, outer, holes, top, st); else hipRoof(m, outer, top, st);
+}

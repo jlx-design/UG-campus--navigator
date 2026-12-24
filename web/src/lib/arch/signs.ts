@@ -1,7 +1,7 @@
 // Draws building name boards into one texture atlas (navy board, white capitals, like the halls' real signs).
 export class SignAtlas {
   canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; slots = new Map<string, [number, number, number, number]>(); n = 0;
-  constructor(public W = 1024, public H = 1024, public cw = 512, public ch = 80) {
+  constructor(public W = 1024, public H = 2048, public cw = 512, public ch = 80) {
     this.canvas = document.createElement('canvas'); this.canvas.width = W; this.canvas.height = H; this.ctx = this.canvas.getContext('2d')!;
     this.ctx.fillStyle = '#ffffff'; this.ctx.fillRect(0, 0, W, H);
   }
@@ -10,8 +10,7 @@ export class SignAtlas {
     const have = this.slots.get(key); if (have) return have;
     const cols = Math.floor(this.W / this.cw), rows = Math.floor(this.H / this.ch); if (this.n >= cols * rows) return null;
     const x = (this.n % cols) * this.cw, y = Math.floor(this.n / cols) * this.ch; this.n++;
-    const c = this.ctx; c.fillStyle = '#1c2f6b'; c.fillRect(x + 2, y + 2, this.cw - 4, this.ch - 4);
-    c.strokeStyle = '#d9b64a'; c.lineWidth = 3; c.strokeRect(x + 6, y + 6, this.cw - 12, this.ch - 12);
+    const c = this.ctx; c.fillStyle = '#22408c'; c.fillRect(x + 2, y + 2, this.cw - 4, this.ch - 4);
     c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
     let x0 = x, w0 = this.cw;
     if (crest) { // white panel with a simple blue shield, like the boards at the halls

@@ -65,6 +65,10 @@ void main() {
     vec2 g = wp * 1.25; vec2 f = fract(g) - 0.5; float joint = smoothstep(0.0, 0.025, 0.5 - max(abs(f.x), abs(f.y)));
     vec2 d = abs(f) - vec2(0.2); float rr = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - 0.12;
     base *= (0.92 + 0.14 * h1(floor(g))) * (0.45 + 0.55 * joint) * (0.7 + 0.3 * smoothstep(0.008, 0.022, abs(rr))) * (0.97 + 0.05 * vn(wp * 9.0));
+  } else if (mat == 24.0) { // louvred timber shutters
+    float l = fract(vW.z * 9.0); base *= (0.55 + 0.75 * smoothstep(0.0, 0.75, l) * (1.0 - smoothstep(0.9, 1.0, l))) * (0.9 + 0.2 * h1(floor(vec2(vW.x + vW.y, vW.z * 9.0))));
+  } else if (mat == 25.0) { // far-off row of shuttered windows on a white wall
+    float s = abs(n.x) > abs(n.y) ? vW.y : vW.x; float w = fract(s / 2.9 / max(abs(n.x), abs(n.y))); base = mix(base, vec3(0.94, 0.92, 0.88), step(0.42, w));
   } else if (mat == 11.0) { gloss = 0.25; }
 #ifdef REAL
   float dn = distance(uEye, vW), close = clamp(1.0 - dn / 22.0, 0.0, 1.0);
@@ -90,7 +94,7 @@ void main() {
   float d0 = length(uEye - vW); vec3 v0 = (uEye - vW) / d0; if (mat != 16.0 && mat != 7.0 && dot(n, v0) < 0.0) n = -n;
   if (mat == 15.0) base = texture2D(uPhoto, vUV).rgb;
   vec3 alb = pow(max(base, 0.0), vec3(2.2));
-  if (mat == 0.0 || mat == 2.0 || mat == 11.0 || mat == 10.0) alb *= 0.70; else if (mat == 3.0) alb = mix(alb, vec3(dot(alb, vec3(0.333))), 0.24) * vec3(0.88, 0.92, 0.90); else if (mat == 5.0) alb = mix(alb, vec3(dot(alb, vec3(0.333))), 0.10) * vec3(0.50, 0.50, 0.44); else if (mat == 6.0) alb *= 1.15; else if (mat == 4.0 || mat == 14.0 || mat == 12.0 || mat == 23.0) alb *= 0.62; else if (mat == 16.0 || mat == 7.0) alb *= 0.62;
+  if (mat == 0.0 || mat == 2.0 || mat == 11.0 || mat == 10.0) alb *= 0.70; else if (mat == 3.0) alb = mix(alb, vec3(dot(alb, vec3(0.333))), 0.24) * vec3(0.88, 0.92, 0.90); else if (mat == 5.0) { alb = mix(alb, vec3(dot(alb, vec3(0.333))), 0.16) * vec3(0.54, 0.49, 0.44); float dry = fbm(wp * 0.045 + 3.0) + 0.35 * fbm(wp * 0.6); alb = mix(alb, vec3(0.30, 0.25, 0.10) * (0.7 + 0.5 * vn(wp * 4.0)), 0.55 * smoothstep(0.55, 0.95, dry)); alb = mix(alb, vec3(0.34, 0.15, 0.07) * (0.7 + 0.5 * vn(wp * 3.0)), smoothstep(0.86, 1.0, dry + 0.12 * vn(wp * 1.7))); } else if (mat == 6.0) alb *= 1.15; else if (mat == 4.0 || mat == 14.0 || mat == 12.0 || mat == 23.0) alb *= 0.62; else if (mat == 16.0 || mat == 7.0) alb *= 0.62;
   float nl = dot(n, uSun); float leaf = (mat == 16.0 || mat == 7.0) ? 1.0 : 0.0; if (leaf > 0.5) nl = nl * 0.62 + 0.38;
   float s0 = nl > 0.0 ? shadowAt(max(nl, 0.0)) : 0.0; if (leaf > 0.5) s0 = 0.25 + 0.75 * s0;
   vec3 light = vec3(1.0, 0.92, 0.80) * 2.5 * max(nl, 0.0) * s0 + mix(vec3(0.44, 0.40, 0.32), vec3(0.40, 0.52, 0.70), 0.5 + 0.5 * n.z) * 1.08;

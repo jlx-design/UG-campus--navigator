@@ -5,7 +5,7 @@ import { ArchRenderer, Scene, FS, NOISE, compile } from './render';
 export interface View { matrix: number[]; eye: number[]; right: number[]; up: number[]; fwd: number[]; tan: number; aspect: number; near: number; far: number }
 
 const SKY = `
-vec3 skyCol(vec3 d){ float k = pow(1.0 - clamp(d.z, 0.0, 1.0), 3.0); return vec3(0.17, 0.35, 0.68) + vec3(0.40, 0.36, 0.20) * k; }`;
+vec3 skyCol(vec3 d){ float k = pow(1.0 - clamp(d.z, 0.0, 1.0), 3.0); return vec3(0.21, 0.39, 0.68) + vec3(0.46, 0.38, 0.20) * k; }`;
 const SKY_VS = `attribute vec2 aPos; varying vec2 vP; void main(){ vP = aPos; gl_Position = vec4(aPos, 0.99999, 1.0); }`;
 const SKY_FS = `precision highp float; varying vec2 vP; uniform vec3 uR, uU, uF, uSun; uniform vec2 uK;
 ${NOISE}${SKY}

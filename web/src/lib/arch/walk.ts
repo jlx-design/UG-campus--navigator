@@ -4,9 +4,10 @@ import { Mesh, P2, V3, RGB } from './mesh';
 import { buildSimple, STYLES } from './building';
 import { Scene, sunMatrix } from './render';
 import { RealRenderer, View } from './real';
-import { COL, polygon, topiary, shrub, palm, gardenBed } from './environment';
+import { COL, polygon, topiary, shrub, palm, gardenBed, royalPalm, shadeTree, croton, hedge, stoneWall, lilyPond } from './environment';
+import { isBlock, longest } from './legon';
 import type { World, WorldBuilding } from './layer';
-import { LANDMARKS, Landmark, Pose, SHEET_URL, at, garden, getBytes, landmarkFor, placeModel, stand } from './models';
+import { LANDMARKS, SHEET_URL, at, garden, getBytes, landmarkFor, placeModel, swapIn } from './models';
 
 export interface WalkOptions {
   load: (to?: { lat: number; lng: number }) => Promise<World>;
@@ -15,9 +16,9 @@ export interface WalkOptions {
   /** Fixes the drawing quality (0–2) instead of adapting to the phone. */
   quality?: number;
 }
-interface Site { l: Landmark; pose: Pose; data: ArrayBuffer }
-interface Item { b: WorldBuilding & { site?: Site; hidden?: boolean }; near?: Scene; far?: Scene }
+interface Item { b: WorldBuilding; near?: Scene; far?: Scene }
 
+const SLAB: RGB = [0.86, 0.79, 0.69];
 const SUN0 = (() => { const v = [0.55, -0.62, 0.72], l = Math.hypot(v[0], v[1], v[2]); return v.map(a => a / l); })();
 const CSS = `
 .wk{position:fixed;inset:0;z-index:10000;background:linear-gradient(#6f9fd6 0%,#cfe2f3 55%,#cfe2f3 100%);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;font-family:inherit;color:#111827;overflow:hidden}
@@ -27,7 +28,7 @@ const CSS = `
 .wk .top>*{pointer-events:auto}
 .wk .map{width:112px;height:112px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 10px #0004;background:#8fae6a}
 .wk .col{display:flex;flex-direction:column;gap:8px;align-items:flex-end}
-.wk .where{position:absolute;left:50%;transform:translateX(-50%);top:calc(134px + env(safe-area-inset-top));background:#111827d0;color:#fff;border-radius:999px;padding:6px 12px;font-size:12px;font-weight:700;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis}
+.wk .where{pointer-events:none;position:absolute;left:50%;transform:translateX(-50%);top:calc(134px + env(safe-area-inset-top));background:#111827d0;color:#fff;border-radius:999px;padding:6px 12px;font-size:12px;font-weight:700;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis}
 .wk .stick{position:absolute;left:22px;bottom:calc(28px + env(safe-area-inset-bottom));width:128px;height:128px;border-radius:50%;background:#ffffff55;border:2px solid #ffffffaa;touch-action:none}
 .wk .knob{position:absolute;left:36px;top:36px;width:56px;height:56px;border-radius:50%;background:#fff;box-shadow:0 2px 8px #0005;pointer-events:none}
 .wk .run{position:absolute;right:22px;bottom:calc(50px + env(safe-area-inset-bottom));width:76px;height:76px;padding:0;border-radius:50%}
@@ -97,10 +98,10 @@ export function startWalk(opts: WalkOptions) {
       m.quad(P(a, -hw, -hw * 0.6), P(b, -hw, hw * 0.6), P(b, hw, hw * 0.6), P(a, hw, -hw * 0.6), col, mat);
     };
     const wide = (c: string) => (c === 'primary' || c === 'secondary' ? 4.5 : c === 'tertiary' ? 4 : c === 'minor' ? 3.2 : 2.2);
-    for (const r of w.roads) if (r.cls !== 'path') for (let i = 0; i < r.pts.length - 1; i++) strip(r.pts[i], r.pts[i + 1], wide(r.cls) + 2, 0.02, COL.paver, 4);
+    for (const r of w.roads) if (r.cls !== 'path') for (let i = 0; i < r.pts.length - 1; i++) { strip(r.pts[i], r.pts[i + 1], wide(r.cls) + 3.4, 0.015, [0.66, 0.5, 0.39], 8); strip(r.pts[i], r.pts[i + 1], wide(r.cls) + 2, 0.02, SLAB, 23); strip(r.pts[i], r.pts[i + 1], wide(r.cls) + 0.22, 0.03, [0.93, 0.92, 0.88], 0); }
     for (const r of w.roads) for (let i = 0; i < r.pts.length - 1; i++) {
       const a = r.pts[i], b = r.pts[i + 1];
-      if (r.cls === 'path') { strip(a, b, 1.3, 0.045, COL.paver, 4); continue; }
+      if (r.cls === 'path') { strip(a, b, 1.3, 0.045, SLAB, 23); continue; }
       strip(a, b, wide(r.cls), 0.06 + (r.cls === 'service' ? 0 : 0.005), COL.asphalt, 6);
       if (r.cls !== 'service') { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), u: P2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
         for (let s = 2; s < L - 2; s += 6) strip([a[0] + u[0] * s, a[1] + u[1] * s], [a[0] + u[0] * (s + 2.4), a[1] + u[1] * (s + 2.4)], 0.08, 0.08, COL.line, 0); }
@@ -111,33 +112,41 @@ export function startWalk(opts: WalkOptions) {
     const blocked = (x: number, y: number) => w.roads.some(r => r.pts.some((p, i) => i && segDist(x, y, r.pts[i - 1], p).d < (r.cls === 'path' ? 2.5 : 6))) || w.buildings.some(b => Math.abs(x - b.cx) < b.r + 4 && Math.abs(y - b.cy) < b.r + 4 && (inside(x, y, b) || inside(x + 3.5, y, b) || inside(x - 3.5, y, b) || inside(x, y + 3.5, b) || inside(x, y - 3.5, b)));
     for (const r of w.roads) if (r.cls !== 'path') for (let i = 0; i < r.pts.length - 1; i++) {
       const a = r.pts[i], b = r.pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1) continue; const u: P2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
-      for (let s = 5; s < L; s += 14) for (const side of [-1, 1]) {
-        const x = a[0] + u[0] * s - u[1] * side * 8.5, y = a[1] + u[1] * s + u[0] * side * 8.5, k = `${Math.round(x / 9)},${Math.round(y / 9)}`;
-        if (count >= 500 || taken.has(k) || Math.hypot(x, y) > 600) continue; taken.add(k); if (blocked(x, y)) continue;
-        const h = Math.abs(Math.round(x * 13 + y * 7)); count++;
+      const avenue = r.cls !== 'service' && r.cls !== 'minor';
+      for (let s = 5; s < L; s += avenue ? 11 : 13) for (const side of [-1, 1]) {
+        const off = wide(r.cls) + 3.6, x = a[0] + u[0] * s - u[1] * side * off, y = a[1] + u[1] * s + u[0] * side * off, k = `${Math.round(x / 9)},${Math.round(y / 9)}`;
+        if (count >= 460 || taken.has(k) || Math.hypot(x, y) > 600) continue; taken.add(k); if (blocked(x, y)) continue;
+        const h = Math.abs(Math.round(x * 13 + y * 7)), n = Math.round(s / (avenue ? 11 : 13)); count++;
         const ck = `${Math.floor(x / 90)},${Math.floor(y / 90)}`; let t = cells.get(ck); if (!t) cells.set(ck, (t = new Mesh()));
-        if (h % 9 === 0) { t.cylinder([x, y, 0], 0.1, 6, COL.lamp, 6, 11); t.box([x - 0.25, y - 0.2, 5.9], [1, 0, 0], [0, 1, 0], 0.7, 0.4, 0.2, COL.lamp, 11); continue; }
-        if (h % 7 === 0) { palm(t, x, y, 6 + (h % 3), h % 11); continue; }
-        const th = 5 + (h % 5), leaf = [COL.leafA, COL.leafB, COL.leafC][h % 3];
-        t.cylinder([x, y, 0], 0.22, th * 0.48, COL.trunk, 6);
-        t.blob([x, y, th * 0.68], th * 0.29, leaf, 7, h % 17, 1.1, 0.9, 1);
-        t.blob([x + th * 0.05, y + th * 0.04, th * 0.88], th * 0.2, leaf.map(v => v * 1.12) as RGB, 7, h % 13, 1, 0.85, 1);
-        t.blob([x + th * 0.17, y - th * 0.1, th * 0.57], th * 0.2, leaf.map(v => v * 0.9) as RGB, 7, h % 23, 1, 0.9, 1);
-        t.blob([x - th * 0.14, y + th * 0.13, th * 0.62], th * 0.2, leaf.map(v => v * 1.08) as RGB, 7, h % 29, 1, 0.9, 1);
+        if (h % 11 === 0) { t.cylinder([x, y, 0], 0.09, 6.5, COL.lamp, 6, 11); t.box([x - 0.25, y - 0.2, 6.4], [1, 0, 0], [0, 1, 0], 0.7, 0.4, 0.2, COL.lamp, 11); continue; }
+        // Royal palms line the avenues; side roads mix them with old shade trees and crotons.
+        if (avenue ? n % 3 !== 2 : n % 4 === 1) { royalPalm(t, x, y, 9.5 + (h % 5) * 0.8, h % 11); continue; }
+        if (n % 4 === 3) { croton(t, x, y, 0.75 + (h % 3) * 0.12, h); croton(t, x + u[0] * 1.6, y + u[1] * 1.6, 0.6, h + 1); hedge(t, [x - u[0] * 4, y - u[1] * 4], [x - u[0] * 1.2, y - u[1] * 1.2]); continue; }
+        shadeTree(t, x - u[1] * side * 2, y + u[0] * side * 2, 7.5 + (h % 5), h % 17);
       }
     }
+    const pond = w.toLocal(-0.1870479, 5.6510737); // listed as Balme Library Fountain; its size is judged from a photo
+    if (Math.hypot(pond[0], pond[1]) < 600 && !blocked(pond[0], pond[1])) { const t = new Mesh(); lilyPond(t, pond[0], pond[1], 15, 10); const sc = R.upload(t.data); sc.cx = pond[0]; sc.cy = pond[1]; sc.r = 20; statics.push(sc); }
     for (const [k, t] of cells) { const [i, j] = k.split(',').map(Number), sc = R.upload(t.data); sc.cx = i * 90 + 45; sc.cy = j * 90 + 45; sc.r = 70; statics.push(sc); }
     Mesh.leafy = false;
   }
 
   /** Paved forecourt, clipped conifers, flower beds and palms at the front of halls and the library (decoration). */
   function frontage(m: Mesh, b: WorldBuilding, w: World) {
-    if (b.holes.length || !(b.hero || b.kind === 'library')) return;
-    const ring = b.outer; let e = 0, L = 0;
-    for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (l > L) { L = l; e = i; } }
-    if (L < 14) return;
-    const a = ring[e], q = ring[(e + 1) % ring.length], u: P2 = [(q[0] - a[0]) / L, (q[1] - a[1]) / L];
-    let n: P2 = [u[1], -u[0]]; if (inRing(a[0] + (u[0] * L) / 2 + n[0], a[1] + (u[1] * L) / 2 + n[1], ring)) n = [-n[0], -n[1]];
+    const ring = b.outer, e = b.front ?? longest(ring), a = ring[e], q = ring[(e + 1) % ring.length], L = Math.hypot(q[0] - a[0], q[1] - a[1]); if (L < 11 || b.area < 110) return;
+    const u: P2 = [(q[0] - a[0]) / L, (q[1] - a[1]) / L], n: P2 = [u[1], -u[0]];
+    if (!b.hero) { // Legon forecourt: slabs up to the arches, hedges under the shutters, crotons and a stone terrace wall
+      const P = (s: number, d: number): P2 => [a[0] + u[0] * (L / 2 + s) + n[0] * d, a[1] + u[1] * (L / 2 + s) + n[1] * d];
+      const free = (p: P2, r: number) => !w.buildings.some(o => o !== b && inside(p[0], p[1], o)) && !w.roads.some(rd => rd.pts.some((x, i) => i && segDist(p[0], p[1], rd.pts[i - 1], x).d < (rd.cls === 'path' ? 1.6 : 6.4) + r));
+      let depth = 0; while (depth < 14 && free(P(0, depth + 2), 0) && free(P(-6, depth + 2), 0) && free(P(6, depth + 2), 0)) depth += 2;
+      const half = isBlock(b.levels, b.area) ? L / 2 : Math.min(L - 3, (L > 26 ? 5 : 3) * 3.7) / 2;
+      if (depth >= 2) polygon(m, [P(-Math.min(half, 7), 0.3), P(Math.min(half, 7), 0.3), P(Math.min(half, 7), depth), P(-Math.min(half, 7), depth)], 0.05, SLAB, 23);
+      if (half < L / 2 - 2) for (const k of [-1, 1]) hedge(m, P(k * (half + 0.8), 0.9), P(k * (L / 2 - 0.6), 0.9), 0.42);
+      for (const k of [-1, 1]) { const c = P(k * (Math.min(half, 7) + 1), 2.2); if (free(c, 0)) { croton(m, c[0], c[1], 0.7, b.seed + k + 1); }
+        if (depth >= 8) { const s0 = k * (Math.min(half, 7) + 0.4), s1 = k * Math.max(L / 2, 12); if (free(P(s1, depth - 1), 0)) { stoneWall(m, P(s0, depth - 1), P(s1, depth - 1), 0.7); const p = P(k * (Math.min(half, 7) + 5), depth - 4); if (free(p, 1)) palm(m, p[0], p[1], 6.4, b.seed + k); } } }
+      return;
+    }
+    if (b.holes.length) return;
     const units = Math.floor((L - 2) / 8.4), c = b.hero && units >= 3 ? (L - units * 8.4) / 2 + (Math.floor(units / 2) + 0.5) * 8.4 : L / 2;
     const at = (s: number, d: number): P2 => [a[0] + u[0] * (c + s) + n[0] * d, a[1] + u[1] * (c + s) + n[1] * d];
     const clear = (p: P2, r: number) => !w.buildings.some(o => o !== b && inside(p[0], p[1], o)) && !w.roads.some(rd => rd.cls !== 'path' && rd.pts.some((x, i) => i && segDist(p[0], p[1], rd.pts[i - 1], x).d < r + 3));
@@ -148,20 +157,6 @@ export function startWalk(opts: WalkOptions) {
       p = at(side * 7, 5); if (clear(p, 1)) shrub(m, p[0], p[1], 1.2, side + 5, true);
       p = at(side * 12.5, 8); if (depth >= 9 && clear(p, 4)) gardenBed(m, p[0], p[1], 4, 3, side + 2);
       p = at(side * 17.5, 5); if (clear(p, 1)) palm(m, p[0], p[1], 7.5, side + 1);
-    }
-  }
-
-  /** Swaps the buildings we have models of into the scene, on their map outline or else at their listed position. */
-  function landmarks(w: World) {
-    const road = (p: P2) => { let best = { d: 1e9, x: p[0], y: p[1] - 1 }; for (const r of w.roads) if (r.cls !== 'path') for (let i = 1; i < r.pts.length; i++) { const s = segDist(p[0], p[1], r.pts[i - 1], r.pts[i]); if (s.d < best.d) best = s; } return best; };
-    for (const l of LANDMARKS) {
-      const data = models.get(l.url), place = w.places.find(p => l.name.test(p.name)), named = w.buildings.filter(b => b.name && l.name.test(b.name)).sort((a, b) => b.area - a.area)[0] || (place && w.buildings.find(b => inside(place.x, place.y, b)));
-      if (!data || (!place && !named)) continue;
-      const c: P2 = named ? [named.cx, named.cy] : [place!.x, place!.y], to = l.faces ? w.toLocal(l.faces.lng, l.faces.lat) : ((q => [q.x, q.y]) as (q: { x: number; y: number }) => P2)(road(c)), k = l.away ? -1 : 1;
-      const pose = stand(l, c, [(to[0] - c[0]) * k, (to[1] - c[1]) * k], named?.outer);
-      const parts = l.solid.map(([s0, s1, o0, o1], i) => { const outer = [at(pose, s0, o1), at(pose, s1, o1), at(pose, s1, o0), at(pose, s0, o0)].reverse(), m = at(pose, (s0 + s1) / 2, (o0 + o1) / 2);
-        return { key: `${l.id}${i}`, outer, holes: [], cx: m[0], cy: m[1], r: Math.hypot(s1 - s0, o1 - o0) / 2, area: (s1 - s0) * (o1 - o0), levels: l.levels, kind: 'generic', seed: 1, name: place?.name || named?.name, ...(i ? { hidden: true } : { site: { l, pose, data } }) } as Item['b']; });
-      w.buildings = [...w.buildings.filter(b => b !== named && !parts.some(p => inRing(b.cx, b.cy, p.outer) || (b.area < 6000 && (inRing(p.cx, p.cy, b.outer) || b.outer.some(q => inRing(q[0], q[1], p.outer)) || p.outer.some(q => inRing(q[0], q[1], b.outer)))))), ...parts];
     }
   }
 
@@ -207,12 +202,16 @@ export function startWalk(opts: WalkOptions) {
       const w = await opts.load(to || undefined); if (stopped) return;
       const want = [...new Set(LANDMARKS.filter(l => w.places.some(p => l.name.test(p.name))).map(l => l.url))].filter(u => !models.has(u));
       await Promise.all(want.map(u => getBytes(u).then(b => models.set(u, b)).catch(e => console.warn('walk mode: model', e)))); if (stopped) return;
-      clearWorld(); landmarks(w); world = w; items = w.buildings.map(b => ({ b }));
+      clearWorld(); w.buildings = swapIn(w.buildings, w.roads, w.places, models, w.toLocal); world = w; items = w.buildings.map(b => ({ b }));
       buildGround(w); const t: P2 = to ? w.toLocal(to.lng, to.lat) : [0, 0]; spawn(w, t[0], t[1]); setDestination(dest); SUN = SUN0;
       // Arriving at a modelled building: stand before its entrance, with the sun on the front.
-      const l = to && landmarkFor(to.name), site = l && (w.buildings as Item['b'][]).find(b => b.site?.l === l)?.site;
+      const l = to && landmarkFor(to.name), site = l && w.buildings.find(b => b.site?.l === l)?.site;
       if (l && site) { const { u, n } = site.pose; [px, py] = collide(...at(site.pose, l.door, l.stand), w.buildings); face = yaw = Math.atan2(-n[0], -n[1]); pitch = -0.13;
         destXY = at(site.pose, l.door, 3); SUN = unit([-u[0] * 0.55 + n[0] * 0.6, -u[1] * 0.55 + n[1] * 0.6, 0.72]); }
+      else if (to) { // any other building: stand in front of its entrance if there is room
+        const b = w.buildings.find(b => inside(t[0], t[1], b)); if (b) { const e = b.front ?? longest(b.outer), p = b.outer[e], q = b.outer[(e + 1) % b.outer.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, n: P2 = [(q[1] - p[1]) / L, -(q[0] - p[0]) / L], c: P2 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+          for (const d of [26, 20, 14]) { const x = c[0] + n[0] * d, y = c[1] + n[1] * d; if (w.buildings.some(o => inside(x, y, o) || inside(c[0] + n[0] * d * 0.5, c[1] + n[1] * d * 0.5, o))) continue; [px, py] = collide(x, y, w.buildings); face = yaw = Math.atan2(-n[0], -n[1]); pitch = -0.1; SUN = unit([n[1] * 0.55 + n[0] * 0.6, -n[0] * 0.55 + n[1] * 0.6, 0.72]); break; }
+          destXY = [c[0] + n[0] * 2, c[1] + n[1] * 2]; } }
       updateDetail(600); R.setSigns(w.signs()); shadowX = 1e9;
       if (!items.length) { busy.textContent = 'No buildings are mapped here yet. Tap Go to… or Exit.'; setTimeout(() => (busy.style.display = 'none'), 2500); }
       else busy.style.display = 'none';

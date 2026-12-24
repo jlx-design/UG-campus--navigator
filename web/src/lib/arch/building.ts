@@ -12,12 +12,12 @@ let SIGN: SignFn | null = null; export const setSignPainter = (f: SignFn | null)
 interface Style { wall: RGB; band: RGB; plinth: RGB; roof: RGB; glass: RGB; frame: RGB; louvre: boolean; bay: number; winW: number; winH: number; roofType: 'hip' | 'flat'; balconies: boolean; levels: number; trim: RGB }
 const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
 export const STYLES: Record<Kind, Style> = {
-  hall:     { wall: hex('#efe6d2'), band: hex('#d8cbb0'), plinth: hex('#b9a78a'), roof: hex('#b8573b'), glass: hex('#2a3340'), frame: hex('#4a2f2a'), trim: hex('#ffffff'), louvre: true,  bay: 3.4, winW: 1.5, winH: 1.4, roofType: 'hip',  balconies: true,  levels: 4 },
-  academic: { wall: hex('#ece4d4'), band: hex('#cfc4b0'), plinth: hex('#8f8577'), roof: hex('#8a8f96'), glass: hex('#33404e'), frame: hex('#3a3f46'), trim: hex('#f4f1ea'), louvre: true,  bay: 3.2, winW: 1.7, winH: 1.6, roofType: 'flat', balconies: false, levels: 3 },
-  library:  { wall: hex('#e9e1cf'), band: hex('#c9bb9c'), plinth: hex('#9b8b6e'), roof: hex('#a4492f'), glass: hex('#2e3a46'), frame: hex('#2f2a26'), trim: hex('#ffffff'), louvre: false, bay: 3.0, winW: 1.2, winH: 2.2, roofType: 'hip',  balconies: false, levels: 3 },
-  admin:    { wall: hex('#f1ece2'), band: hex('#d6cdbd'), plinth: hex('#9a9184'), roof: hex('#b35a3d'), glass: hex('#2f3b47'), frame: hex('#3b3a38'), trim: hex('#ffffff'), louvre: false, bay: 3.2, winW: 1.6, winH: 1.7, roofType: 'hip',  balconies: false, levels: 2 },
-  generic:  { wall: hex('#ebe5da'), band: hex('#d3cabc'), plinth: hex('#9d9486'), roof: hex('#9a5a45'), glass: hex('#34404c'), frame: hex('#3f3c39'), trim: hex('#f7f4ee'), louvre: true,  bay: 3.3, winW: 1.4, winH: 1.4, roofType: 'hip',  balconies: false, levels: 2 },
-  service:  { wall: hex('#e3ddd2'), band: hex('#cbc2b4'), plinth: hex('#8e877c'), roof: hex('#7d858c'), glass: hex('#3a4550'), frame: hex('#45423f'), trim: hex('#efebe4'), louvre: true,  bay: 4.0, winW: 1.2, winH: 1.0, roofType: 'flat', balconies: false, levels: 1 },
+  hall:     { wall: hex('#f3efe6'), band: hex('#d8cbb0'), plinth: hex('#b9a78a'), roof: hex('#b5573a'), glass: hex('#3a2a22'), frame: hex('#4a2f2a'), trim: hex('#ffffff'), louvre: true,  bay: 3.4, winW: 1.5, winH: 1.4, roofType: 'hip',  balconies: true,  levels: 4 },
+  academic: { wall: hex('#f3efe6'), band: hex('#cfc4b0'), plinth: hex('#8f8577'), roof: hex('#b5573a'), glass: hex('#3a2a22'), frame: hex('#3a3f46'), trim: hex('#f4f1ea'), louvre: true,  bay: 3.2, winW: 1.7, winH: 1.6, roofType: 'hip' , balconies: false, levels: 3 },
+  library:  { wall: hex('#f3efe6'), band: hex('#c9bb9c'), plinth: hex('#9b8b6e'), roof: hex('#b5573a'), glass: hex('#3a2a22'), frame: hex('#2f2a26'), trim: hex('#ffffff'), louvre: false, bay: 3.0, winW: 1.2, winH: 2.2, roofType: 'hip',  balconies: false, levels: 3 },
+  admin:    { wall: hex('#f3efe6'), band: hex('#d6cdbd'), plinth: hex('#9a9184'), roof: hex('#b5573a'), glass: hex('#3a2a22'), frame: hex('#3b3a38'), trim: hex('#ffffff'), louvre: false, bay: 3.2, winW: 1.6, winH: 1.7, roofType: 'hip',  balconies: false, levels: 2 },
+  generic:  { wall: hex('#f3efe6'), band: hex('#d3cabc'), plinth: hex('#9d9486'), roof: hex('#b5573a'), glass: hex('#3a2a22'), frame: hex('#3f3c39'), trim: hex('#f7f4ee'), louvre: true,  bay: 3.3, winW: 1.4, winH: 1.4, roofType: 'hip',  balconies: false, levels: 2 },
+  service:  { wall: hex('#f3efe6'), band: hex('#cbc2b4'), plinth: hex('#8e877c'), roof: hex('#b5573a'), glass: hex('#3a2a22'), frame: hex('#45423f'), trim: hex('#efebe4'), louvre: true,  bay: 4.0, winW: 1.2, winH: 1.0, roofType: 'hip' , balconies: false, levels: 1 },
 };
 const FLOOR = 3.3, PLINTH = 0.55;
 const shade = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
@@ -153,7 +153,7 @@ function portico(m: Mesh, P: (s: number, z: number, d: number) => V3, c: number,
 }
 
 export function hipRoof(m: Mesh, ring: P2[], top: number, st: Style) {
-  const ov = 0.7, pitch = Math.tan((24 * Math.PI) / 180);
+  const ov = 1.0, pitch = Math.tan((24 * Math.PI) / 180);
   const out = inset(ring, -ov) || ring;
   let run = 5.5, inner: P2[] | null = null;
   while (run > 1 && !(inner = inset(ring, run))) run *= 0.7;
@@ -256,7 +256,7 @@ export function buildSimple(m: Mesh, outer: P2[], holes: P2[][], levels: number,
   for (const r of [outer, ...holes]) for (let i = 0; i < r.length; i++) {
     const { L, P } = frameAt(r[i], r[(i + 1) % r.length]);
     m.quad(P(0, 0, 0), P(L, 0, 0), P(L, top, 0), P(0, top, 0), st.wall, 2);
-    if (L > 3) for (let f = 0; f < levels; f++) m.quad(P(0.8, f * FLOOR + 1.1, 0.12), P(L - 0.8, f * FLOOR + 1.1, 0.12), P(L - 0.8, f * FLOOR + 2.4, 0.12), P(0.8, f * FLOOR + 2.4, 0.12), st.glass, 1);
+    if (L > 3) for (let f = 0; f < levels; f++) m.quad(P(0.8, f * FLOOR + 1.1, 0.12), P(L - 0.8, f * FLOOR + 1.1, 0.12), P(L - 0.8, f * FLOOR + 2.4, 0.12), P(0.8, f * FLOOR + 2.4, 0.12), st.glass, 25);
   }
   if (holes.length) courtRoof(m, outer, holes, top, st); else hipRoof(m, outer, top, st as any);
 }

@@ -89,3 +89,22 @@ export function garden(m: Mesh, l: Landmark, ps: Pose) {
     tall(29, 14, 8.5);
   }
 }
+
+export interface Site { l: Landmark; pose: Pose; data: ArrayBuffer }
+const hit = (x: number, y: number, r: P2[]) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[i], b = r[j]; if ((a[1] > y) !== (b[1] > y) && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+/** Swaps the buildings we have models of into a list, on their map outline or else at their listed position. */
+export function swapIn<B extends { key: string; outer: P2[]; holes: P2[][]; cx: number; cy: number; r: number; area: number; name?: string; site?: Site; hidden?: boolean }>(
+  list: B[], roads: { cls: string; pts: P2[] }[], places: { id: string; name: string; x: number; y: number }[], models: Map<string, ArrayBuffer>, toLocal: (lng: number, lat: number) => P2): B[] {
+  const road = (p: P2): P2 => { let d = 1e9, best: P2 = [p[0], p[1] - 1]; for (const r of roads) if (r.cls !== 'path') for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))), q: P2 = [a[0] + dx * t, a[1] + dy * t], e = Math.hypot(p[0] - q[0], p[1] - q[1]); if (e < d) { d = e; best = q; } } return best; };
+  for (const l of LANDMARKS) {
+    const data = models.get(l.url), place = places.find(p => l.name.test(p.name));
+    const named = list.filter(b => b.name && l.name.test(b.name)).sort((a, b) => b.area - a.area)[0] || (place && list.find(b => hit(place.x, place.y, b.outer) && !b.holes.some(h => hit(place.x, place.y, h))));
+    if (!data || !place) continue;
+    const c: P2 = named ? [named.cx, named.cy] : [place.x, place.y], to = l.faces ? toLocal(l.faces.lng, l.faces.lat) : road(c), k = l.away ? -1 : 1;
+    const pose = stand(l, c, [(to[0] - c[0]) * k, (to[1] - c[1]) * k], named?.outer);
+    const parts = l.solid.map(([s0, s1, o0, o1], i) => { const outer = [at(pose, s0, o1), at(pose, s1, o1), at(pose, s1, o0), at(pose, s0, o0)], m = at(pose, (s0 + s1) / 2, (o0 + o1) / 2);
+      return { key: `${l.id}${i}:${Math.round(m[0])},${Math.round(m[1])}`, outer, holes: [], cx: m[0], cy: m[1], r: Math.hypot(s1 - s0, o1 - o0) / 2, area: (s1 - s0) * (o1 - o0), levels: l.levels, kind: 'generic', seed: 1, name: place.name, place: place.id, ...(i ? { hidden: true } : { site: { l, pose, data } }) } as unknown as B; });
+    list = [...list.filter(b => b !== named && !parts.some(p => hit(b.cx, b.cy, p.outer) || (b.area < 6000 && (hit(p.cx, p.cy, b.outer) || b.outer.some(q => hit(q[0], q[1], p.outer)) || p.outer.some(q => hit(q[0], q[1], b.outer)))))), ...parts];
+  }
+  return list;
+}

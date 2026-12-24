@@ -109,3 +109,43 @@ export function bench(m: Mesh, x: number, y: number, a: number) {
   m.box([o[0] + w[0] * 0.42, o[1] + w[1] * 0.42, 0.5], u, w, 1.8, 0.05, 0.4, COL.bench);
   for (const s of [0.1, 1.6]) m.box([o[0] + u[0] * s, o[1] + u[1] * s, 0], u, w, 0.08, 0.45, 0.42, C('#3a3a3a'), 11);
 }
+
+/** Royal palm: tall smooth pale trunk, green crownshaft and a full head, as along the campus roads. */
+export function royalPalm(m: Mesh, x: number, y: number, h: number, seed: number) {
+  const grey = C('#b3aa9b'), rings = 6; for (let i = 0; i < rings; i++) { const t = i / rings, r = 0.2 + 0.09 * Math.sin(Math.PI * (0.25 + t * 0.6)); m.cylinder([x, y, h * t], r, h / rings + 0.01, grey.map(v => v * (0.94 + 0.08 * (i % 2))) as any, 9); }
+  m.cylinder([x, y, h], 0.17, 1.3, C('#6f8f45'), 8); const top: V3 = [x, y, h + 1.2];
+  for (let i = 0; i < 15; i++) {
+    const a = i * 2.39996 + seed, tier = i / 14, L = 3.3 + 0.5 * ((i * 5) % 3), lift = 1.05 - 1.25 * tier, d: P2 = [Math.cos(a), Math.sin(a)], s: P2 = [-d[1], d[0]];
+    const at = (t: number): V3 => [top[0] + d[0] * L * t * (1 - 0.15 * t), top[1] + d[1] * L * t * (1 - 0.15 * t), top[2] + L * (lift * t - 0.8 * t * t)];
+    for (let k = 1; k <= 12; k++) { const t = k / 12, p = at(t), q = at(t - 0.075), w = 0.62 * Math.sin(Math.PI * Math.min(0.95, 0.2 + 0.72 * t)), g = 0.62 + 0.45 * t;
+      for (const e of [-1, 1]) m.tri(q, p, [p[0] + s[0] * e * w + d[0] * 0.2, p[1] + s[1] * e * w + d[1] * 0.2, p[2] - w * 0.6], [COL.palm[0] * g * 0.85, COL.palm[1] * g * 0.92, COL.palm[2] * g * 0.8], 7, [s[0] * e * 0.4, s[1] * e * 0.4, 0.85]); }
+  }
+}
+
+/** Broad old shade tree: forked trunk under a wide, layered crown. */
+export function shadeTree(m: Mesh, x: number, y: number, h: number, seed: number) {
+  const bark = C('#6d5a48'), leaf = [C('#46702f'), C('#527c33'), C('#3c652c')][seed % 3], R = h * 0.52; m.cylinder([x, y, 0], 0.2 + h * 0.022, h * 0.34, bark, 8);
+  for (let i = 0; i < 5; i++) { const a = seed + i * 1.257, d: P2 = [Math.cos(a), Math.sin(a)], r = R * (0.5 + 0.12 * (i % 3)), z = h * (0.66 + 0.07 * (i % 2)), w = 0.1 + h * 0.006, s: P2 = [-d[1] * w, d[0] * w];
+    const b0: V3 = [x, y, h * 0.3], b1: V3 = [x + d[0] * r, y + d[1] * r, z]; m.quad([b0[0] - s[0], b0[1] - s[1], b0[2]], [b0[0] + s[0], b0[1] + s[1], b0[2]], [b1[0] + s[0] * 0.5, b1[1] + s[1] * 0.5, b1[2]], [b1[0] - s[0] * 0.5, b1[1] - s[1] * 0.5, b1[2]], bark, 0); m.quad([b0[0], b0[1], b0[2] - w], [b0[0], b0[1], b0[2] + w], [b1[0], b1[1], b1[2] + w * 0.5], [b1[0], b1[1], b1[2] - w * 0.5], bark, 0);
+    m.blob([x + d[0] * r, y + d[1] * r, z], R * 0.52, leaf.map(v => v * (0.9 + 0.07 * (i % 4))) as any, 7, seed + i, 1.1, 0.62, 1); }
+  m.blob([x, y, h * 0.86], R * 0.6, leaf.map(v => v * 1.1) as any, 7, seed + 9, 1.1, 0.6, 1);
+}
+
+/** Yellow and red croton bushes and clipped hedges. */
+export function croton(m: Mesh, x: number, y: number, r: number, seed: number) { m.blob([x, y, r * 0.75], r, [C('#b7a22e'), C('#8f9a35'), C('#b0652c')][seed % 3], 7, seed, 1, 0.85); }
+export function hedge(m: Mesh, a: P2, b: P2, r = 0.45) { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(L / (r * 1.4))); for (let i = 0; i <= n; i++) m.blob([a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n, r * 0.9], r, COL.leafC, 7, i + a[0], 1, 0.95); }
+/** Low garden wall of golden-brown stone with a pale coping. */
+export function stoneWall(m: Mesh, a: P2, b: P2, h = 0.75) {
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.5) return; const u: V3 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L, 0], n: V3 = [-u[1], u[0], 0];
+  m.box([a[0] - n[0] * 0.2, a[1] - n[1] * 0.2, 0], u, n, L, 0.4, h, C('#c39a63'), 22); m.box([a[0] - n[0] * 0.26 - u[0] * 0.05, a[1] - n[1] * 0.26 - u[1] * 0.05, h], u, n, L + 0.1, 0.52, 0.09, C('#cfc6b6'), 0);
+}
+/** The lily pond by the library: stone rim, dark water, lily pads, reeds and a few flowers. */
+export function lilyPond(m: Mesh, cx: number, cy: number, rx: number, ry: number) {
+  const N = 36, ring: P2[] = []; for (let i = 0; i < N; i++) { const a = (i / N) * Math.PI * 2; ring.push([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]); }
+  polygon(m, ring, 0.1, C('#26352f'), 1); ring.forEach((p, i) => stoneWall(m, p, ring[(i + 1) % N], 0.42));
+  let q = 77; const R = () => ((q = (q * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 230; i++) { const a = R() * 6.283, d = Math.sqrt(R()) * 0.93, x = cx + Math.cos(a) * d * rx, y = cy + Math.sin(a) * d * ry, r = 0.25 + R() * 0.35, z = 0.16 + R() * 0.3, c = [C('#5f8c3c'), C('#779f49'), C('#4d7a36')][i % 3], pts: V3[] = []; const t = R() * 6;
+    for (let k = 0; k < 9; k++) pts.push([x + Math.cos(t + k * 0.68) * r, y + Math.sin(t + k * 0.68) * r, z + 0.05 * Math.sin(k * 1.3 + i)]); for (let k = 1; k < 8; k++) m.tri(pts[0], pts[k], pts[k + 1], c, 0, [0, 0, 1]);
+    if (i % 23 === 0) m.blob([x, y, z + 0.35], 0.14, C('#e9b3cd'), 0, i, 1, 0.8, 1); }
+  for (let i = 0; i < 260; i++) { const a = -0.4 + R() * 2.0, d = 0.72 + R() * 0.22, x = cx + Math.cos(a) * d * rx, y = cy + Math.sin(a) * d * ry, h = 1 + R() * 0.8, w = 0.03, lx = (R() - 0.5) * 0.4, ly = (R() - 0.5) * 0.4; m.tri([x - w, y, 0.1], [x + w, y + w, 0.1], [x + lx, y + ly, h], C('#6d8c3e'), 0, [0, 0, 1]); }
+}
