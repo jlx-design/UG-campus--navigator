@@ -1,0 +1,278 @@
+// MapLibre custom layer: replaces the grey extruded blocks with architectural buildings, using the outlines already
+// in the map tiles (OpenStreetMap). Full detail near the camera, simple walls and roofs further out.
+// Windows, roofs, trees and lamps are illustrative; they are not surveyed.
+import { Mesh, P2, RGB, area2 } from './mesh';
+import { buildBuilding, buildCourt, buildSimple, prepareRings, setSignPainter, STYLES, Kind } from './building';
+import { buildHero, setHeroSigns, Hero } from './heroes';
+import { ArchRenderer, Scene, sunMatrix } from './render';
+import { SignAtlas } from './signs';
+import { COL } from './environment';
+
+export interface ArchPlace { id: string; name: string; category: string; lat: number; lng: number }
+interface B { key: string; outer: P2[]; holes: P2[][]; cx: number; cy: number; r: number; area: number; levels: number; kind: Kind; hero?: Hero; name?: string; place?: string; seed: number; detail?: Scene | null }
+
+const LAYER = 'ug-arch', MIN_ZOOM = 15.5, DETAIL_R = 230, FAR_R = 1100, TREE_R = 380, VERT_BUDGET = 900000;
+const FLOOR = 3.3, FOV = 36.87 * Math.PI / 180;
+const SUN = (() => { const v = [0.55, -0.62, 0.72], l = Math.hypot(v[0], v[1], v[2]); return v.map(a => a / l); })();
+const HALL_STYLE = STYLES.hall;
+
+export function inRing(x: number, y: number, r: P2[]) {
+  let inside = false;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[i], b = r[j]; if ((a[1] > y) !== (b[1] > y) && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside; }
+  return inside;
+}
+const inB = (x: number, y: number, b: B) => inRing(x, y, b.outer) && !b.holes.some(h => inRing(x, y, h));
+const hash = (s: string) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); };
+
+function kindFor(category: string | undefined): Kind {
+  switch (category) { case 'hall': return 'hall'; case 'academic': case 'lecture_hall': return 'academic'; case 'library': return 'library';
+    case 'administration': case 'student_services': case 'bank': case 'health': return 'admin'; case 'food': case 'transport': return 'service'; default: return 'generic'; }
+}
+
+export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
+  let R: ArchRenderer | null = null, gl: any = null, signs: SignAtlas | null = null;
+  let origin: any = null, unit = 1, places: ArchPlace[] = [], selected: string | null = null, dim = 1;
+  let buildings = new Map<string, B>(), far: Scene | null = null, trees: Scene | null = null, ground: Scene | null = null;
+  let light: number[] | null = null, shadowDirty = true, shadowAtXY: [number, number] = [0, 0];
+  let timer: any = 0, queueTimer: any = 0, queue: B[] = [], active = false, signsDirty = false, lastKey = '', dead = false;
+  const restore: (() => void)[] = [];
+
+  const toLocal = (lng: number, lat: number): P2 => { const mc = (window as any).maplibregl.MercatorCoordinate.fromLngLat([lng, lat], 0); return [(mc.x - origin.x) / unit, -(mc.y - origin.y) / unit]; };
+  const centre = (): P2 => { const c = map.getCenter(); return toLocal(c.lng, c.lat); };
+  const setOrigin = () => { const c = map.getCenter(); origin = (window as any).maplibregl.MercatorCoordinate.fromLngLat([c.lng, c.lat], 0); unit = origin.meterInMercatorCoordinateUnits(); };
+  /** Camera position in scene metres, from zoom, pitch and bearing. */
+  const eye = (): number[] => {
+    const c = centre(), lat = map.getCenter().lat * Math.PI / 180;
+    const mpp = (Math.cos(lat) * 40075016.686) / (512 * Math.pow(2, map.getZoom()));
+    const d = (0.5 * map.getContainer().clientHeight / Math.tan(FOV / 2)) * mpp, p = map.getPitch() * Math.PI / 180, b = map.getBearing() * Math.PI / 180;
+    return [c[0] - d * Math.sin(p) * Math.sin(b), c[1] - d * Math.sin(p) * Math.cos(b), d * Math.cos(p)];
+  };
+
+  const free = (s: Scene | null | undefined) => { if (s && R) R.free(s); };
+  const clearAll = () => { for (const b of buildings.values()) free(b.detail); buildings = new Map(); free(far); free(trees); free(ground); far = trees = ground = null; queue = []; lastKey = ''; shadowDirty = true; };
+
+  // ── Data from the map tiles ──
+  function readBuildings(): B[] {
+    const out: B[] = [], seen: { x: number; y: number; a: number }[] = [];
+    const feats = map.querySourceFeatures('openmaptiles', { sourceLayer: 'building' });
+    const c = centre();
+    const raw: { rings: P2[][]; h: number; a: number }[] = [];
+    for (const f of feats) {
+      const g = f.geometry; const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+      for (const poly of polys) {
+        const q = toLocal(poly[0][0][0], poly[0][0][1]); if (Math.hypot(q[0] - c[0], q[1] - c[1]) > FAR_R) continue;
+        const rings = poly.map((r: number[][]) => r.map(p => toLocal(p[0], p[1])));
+        raw.push({ rings, h: Number(f.properties?.render_height) || 0, a: Math.abs(area2(rings[0])) });
+      }
+    }
+    raw.sort((a, b) => b.a - a.a); // larger pieces first, so tile-clipped duplicates are dropped
+    for (const it of raw) {
+      const { outer, holes } = prepareRings(it.rings[0], it.rings.slice(1));
+      if (outer.length < 3 || outer.length > 160) continue;
+      const area = area2(outer); if (area < 25) continue;
+      let cx = 0, cy = 0; for (const p of outer) { cx += p[0]; cy += p[1]; } cx /= outer.length; cy /= outer.length;
+      const pt: P2 = [(outer[0][0] + cx) / 2, (outer[0][1] + cy) / 2];
+      if (seen.some(s => Math.hypot(s.x - cx, s.y - cy) < 1.5) || out.some(o => inB(cx, cy, o) && inB(pt[0], pt[1], o))) continue;
+      seen.push({ x: cx, y: cy, a: area });
+      let r = 0; for (const p of outer) r = Math.max(r, Math.hypot(p[0] - cx, p[1] - cy));
+      const key = `${Math.round(cx)},${Math.round(cy)},${Math.round(area)}`;
+      out.push({ key, outer, holes, cx, cy, r, area, levels: it.h, kind: 'generic', seed: hash(key) % 97 });
+    }
+    return out;
+  }
+  function classify(b: B) {
+    const inside = places.filter(p => { const [x, y] = toLocal(p.lng, p.lat); return Math.abs(x - b.cx) <= b.r + 2 && Math.abs(y - b.cy) <= b.r + 2 && inB(x, y, b); });
+    const rank = ['hall', 'library', 'administration', 'academic', 'lecture_hall'];
+    inside.sort((a, c) => ((rank.indexOf(a.category) + 1) || 99) - ((rank.indexOf(c.category) + 1) || 99));
+    const p = inside[0];
+    b.place = p?.id; b.name = p?.name; b.kind = p ? kindFor(p.category) : b.area < 90 ? 'service' : 'generic';
+    const h = b.levels; // tile height in metres (often a default)
+    const def = b.kind === 'hall' ? 4 : b.kind === 'service' ? 1 : b.area > 600 ? 3 : 2;
+    b.levels = h > 6.5 ? Math.min(10, Math.round(h / FLOOR)) : def;
+    if (b.kind === 'hall' && !b.holes.length && b.area > 250) b.hero = /\bsey\b/i.test(b.name || '') ? 'sey' : 'jna';
+  }
+
+  function detailMesh(b: B): Mesh {
+    const m = new Mesh();
+    const named = b.place && b.name ? b.name : undefined;
+    if (b.holes.length) buildCourt(m, b.outer, b.holes, { kind: b.kind, levels: b.levels, seed: b.seed, name: named });
+    else if (b.hero) buildHero(m, { ring: b.outer, hero: b.hero, levels: b.levels, seed: b.seed, name: named });
+    else buildBuilding(m, { ring: b.outer, kind: b.kind, levels: b.levels, seed: b.seed, name: named });
+    return m;
+  }
+
+  // ── Decoration along the mapped roads ──
+  function buildTrees(list: B[]) {
+    const c = centre(), m = new Mesh();
+    const segs: [P2, P2][] = [];
+    for (const f of map.querySourceFeatures('openmaptiles', { sourceLayer: 'transportation' })) {
+      if (!['primary', 'secondary', 'tertiary', 'minor', 'service'].includes(f.properties?.class)) continue;
+      const g = f.geometry; const lines = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
+      for (const l of lines) for (let i = 0; i < l.length - 1; i++) { const a = toLocal(l[i][0], l[i][1]), b = toLocal(l[i + 1][0], l[i + 1][1]);
+        if (Math.min(Math.hypot(a[0] - c[0], a[1] - c[1]), Math.hypot(b[0] - c[0], b[1] - c[1])) < TREE_R + 100) segs.push([a, b]); }
+    }
+    const roadDist = (x: number, y: number) => { let d = Infinity; for (const [a, b] of segs) { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1))); d = Math.min(d, Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t)); } return d; };
+    const taken = new Set<string>(); let count = 0, lamps = 0;
+    const clear = (x: number, y: number) => roadDist(x, y) > 6 && !list.some(b => Math.abs(x - b.cx) < b.r + 3 && Math.abs(y - b.cy) < b.r + 3 && (inB(x, y, b) || inB(x + 3, y, b) || inB(x - 3, y, b) || inB(x, y + 3, b) || inB(x, y - 3, b)));
+    for (const [a, b] of segs) {
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1) continue; const u: P2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+      for (let s = 6; s < L; s += 17) for (const side of [-1, 1]) {
+        const x = a[0] + u[0] * s - u[1] * side * 9, y = a[1] + u[1] * s + u[0] * side * 9, k = `${Math.round(x / 11)},${Math.round(y / 11)}`;
+        if (count >= 420 || taken.has(k) || Math.hypot(x - c[0], y - c[1]) > TREE_R || !clear(x, y)) continue;
+        taken.add(k); const h = hash(k);
+        if (h % 4 === 0) continue;
+        if (h % 11 === 1 && lamps < 80) { m.cylinder([x, y, 0], 0.09, 6.5, COL.lamp, 6, 11); m.box([x - 0.2, y - 0.2, 6.4], [1, 0, 0], [0, 1, 0], 0.9, 0.4, 0.18, COL.lamp, 11); lamps++; continue; }
+        const th = 5 + (h % 5), leaf = [COL.leafA, COL.leafB, COL.leafC][h % 3];
+        m.cylinder([x, y, 0], 0.2, th * 0.45, COL.trunk, 5);
+        m.blob([x, y, th * 0.66], th * 0.3, leaf, 7, h % 17, 1.1, 0.9, 1);
+        m.blob([x + th * 0.16, y - th * 0.1, th * 0.56], th * 0.2, leaf.map(v => v * 0.9) as RGB, 7, h % 23, 1, 0.9, 1);
+        m.blob([x - th * 0.14, y + th * 0.12, th * 0.6], th * 0.2, leaf.map(v => v * 1.08) as RGB, 7, h % 29, 1, 0.9, 1);
+        count++;
+      }
+    }
+    free(trees); trees = m.data.length ? R!.upload(m.data) : null;
+  }
+
+  // ── Refresh when the view settles or tiles arrive ──
+  function refresh() {
+    if (!active || !R || map.getZoom() < MIN_ZOOM || !map.getSource('openmaptiles') || map.isMoving()) return;
+    try {
+      let c = centre();
+      if (Math.hypot(c[0], c[1]) > 2500) { clearAll(); setOrigin(); c = [0, 0]; } // e.g. switching Legon ↔ Korle Bu
+      const list = readBuildings(); if (!list.length) return;
+      const key = `${list.length}|${Math.round(c[0] / 60)},${Math.round(c[1] / 60)}|${places.length}`;
+      if (key === lastKey) return; lastKey = key;
+      const next = new Map<string, B>();
+      for (const b of list) { classify(b); const old = buildings.get(b.key); if (old && old.name === b.name && old.kind === b.kind) { b.detail = old.detail; old.detail = null; } next.set(b.key, b); }
+      for (const b of buildings.values()) free(b.detail);
+      buildings = next;
+      const near = list.map(b => ({ b, d: Math.hypot(b.cx - c[0], b.cy - c[1]) - b.r })).sort((a, b) => a.d - b.d);
+      queue = near.filter(x => x.d < DETAIL_R && !x.b.detail).map(x => x.b);
+      for (const x of near) if (x.d >= DETAIL_R * 1.4 && x.b.detail) { free(x.b.detail); x.b.detail = null; }
+      buildFar(); buildTrees(list);
+      free(ground);
+      const g = new Mesh(); g.quad([c[0] - 160, c[1] - 160, 0.06], [c[0] + 160, c[1] - 160, 0.06], [c[0] + 160, c[1] + 160, 0.06], [c[0] - 160, c[1] + 160, 0.06], [0, 0, 0], 13);
+      ground = R.upload(g.data);
+      shadowDirty = true; map.triggerRepaint(); pump();
+    } catch (e) { fail(e); }
+  }
+  /** Everything without a detailed model yet, merged into one cheap mesh. */
+  function buildFar() {
+    const m = new Mesh();
+    for (const b of buildings.values()) if (!b.detail) buildSimple(m, b.outer, b.holes, b.levels, b.hero ? HALL_STYLE : STYLES[b.kind]);
+    free(far); far = m.data.length ? R!.upload(m.data) : null;
+  }
+  function pump() {
+    clearTimeout(queueTimer); if (!queue.length || !active) return;
+    queueTimer = setTimeout(() => {
+      try {
+        const t0 = performance.now(); let total = 0; for (const b of buildings.values()) total += b.detail?.count || 0;
+        while (queue.length && performance.now() - t0 < 30) {
+          if (total > VERT_BUDGET) { queue = []; break; }
+          const b = queue.shift()!; const m = detailMesh(b); if (!m.data.length) continue;
+          b.detail = R!.upload(m.data); total += b.detail.count; signsDirty = true;
+        }
+        buildFar(); shadowDirty = true; map.triggerRepaint(); if (queue.length) pump();
+      } catch (e) { fail(e); }
+    }, 40);
+  }
+  const schedule = () => { clearTimeout(timer); timer = setTimeout(refresh, 250); };
+  const onData = (e: any) => { if (e.sourceId === 'openmaptiles' && e.tile) { lastKey = ''; schedule(); } };
+
+  function scenes(): Scene[] {
+    const out: Scene[] = []; if (far) out.push(far); if (trees) out.push(trees);
+    for (const b of buildings.values()) if (b.detail) { b.detail.hi = !!selected && b.place === selected; out.push(b.detail); }
+    return out;
+  }
+
+  const layer = {
+    id: LAYER, type: 'custom', renderingMode: '3d',
+    onAdd(_m: any, ctx: any) {
+      if (gl !== ctx || !R) { gl = ctx; signs = new SignAtlas(); setSignPainter(signs.get); setHeroSigns(signs.get); R = new ArchRenderer(ctx); signsDirty = true; }
+    },
+    prerender(ctx: any) {
+      if (!R || !active || map.getZoom() < MIN_ZOOM) return;
+      const c = centre(); if (Math.hypot(c[0] - shadowAtXY[0], c[1] - shadowAtXY[1]) > 30) shadowDirty = true;
+      if (!shadowDirty) return;
+      const prevFbo = ctx.getParameter(ctx.FRAMEBUFFER_BINDING), vp = ctx.getParameter(ctx.VIEWPORT);
+      shadowAtXY = c; light = sunMatrix(SUN as any, c[0], c[1], 140);
+      ctx.bindVertexArray?.(null); ctx.disable(ctx.CULL_FACE); ctx.disable(ctx.BLEND); ctx.disable(ctx.STENCIL_TEST); ctx.disable(ctx.SCISSOR_TEST);
+      ctx.depthMask(true); ctx.depthFunc(ctx.LESS); ctx.depthRange(0, 1); ctx.colorMask(true, true, true, true);
+      R.shadowPass(scenes(), light!, prevFbo, vp); shadowDirty = false; disableAttribs(ctx);
+    },
+    render(ctx: any, matrix: any) {
+      if (!R || !active || map.getZoom() < MIN_ZOOM || !light) return;
+      ctx.bindVertexArray?.(null); ctx.disable(ctx.CULL_FACE); ctx.disable(ctx.STENCIL_TEST); ctx.disable(ctx.BLEND);
+      ctx.enable(ctx.DEPTH_TEST); ctx.depthMask(true); ctx.depthFunc(ctx.LEQUAL);
+      if (signsDirty && signs) { ctx.activeTexture(ctx.TEXTURE1); ctx.pixelStorei(ctx.UNPACK_FLIP_Y_WEBGL, false); ctx.pixelStorei(ctx.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); R.setSigns(signs.canvas); signsDirty = false; }
+      // scene metres (x east, y north) → mercator units, then MapLibre's camera matrix
+      const mm = matrix, s = unit, M = new Array(16);
+      for (let i = 0; i < 4; i++) { M[i] = mm[i] * s; M[4 + i] = -mm[4 + i] * s; M[8 + i] = mm[8 + i] * s; M[12 + i] = mm[i] * origin.x + mm[4 + i] * origin.y + mm[12 + i]; }
+      const e = eye();
+      R.draw(scenes(), M, light, SUN, e, [0.8, 0.85, 0.9], 1e7, true, dim);
+      if (ground) { ctx.enable(ctx.BLEND); ctx.blendFunc(ctx.ONE, ctx.ONE_MINUS_SRC_ALPHA); ctx.depthMask(false); R.draw([ground], M, light, SUN, e, [0, 0, 0], 1e7, true, 1); ctx.depthMask(true); }
+      disableAttribs(ctx);
+    },
+  };
+  const disableAttribs = (ctx: any) => { for (let i = 0; i < 6; i++) ctx.disableVertexAttribArray(i); };
+
+  // ── Basemap dressing: grass, asphalt and paving under the buildings (streets style only) ──
+  function dress() {
+    const paint = (id: string, prop: string, value: any) => { const old = map.getPaintProperty(id, prop); map.setPaintProperty(id, prop, value); restore.push(() => { if (map.getLayer(id)) map.setPaintProperty(id, prop, old); }); };
+    for (const l of map.getStyle().layers) {
+      const src = l['source-layer'];
+      if (l.type === 'background') paint(l.id, 'background-color', '#90ad6c');
+      else if (l.type === 'fill' && src === 'landuse') paint(l.id, 'fill-opacity', 0.18);
+      else if (l.type === 'fill' && (src === 'landcover' || src === 'park')) { if (/grass|wood|park|scrub/i.test(l.id)) paint(l.id, 'fill-color', /wood|scrub/i.test(l.id) ? '#6f9150' : '#83a85c'); }
+      else if (l.type === 'line' && src === 'transportation' && !/rail|ferry|aerialway|transit|oneway/i.test(l.id)) {
+        if (/casing/i.test(l.id)) paint(l.id, 'line-color', '#d8cfbd');
+        else if (/path|pedestrian|footway|track/i.test(l.id)) paint(l.id, 'line-color', '#c3a47c');
+        else paint(l.id, 'line-color', '#62666d');
+      }
+    }
+  }
+  function zoomCap(id: string) { const l = map.getStyle().layers.find((x: any) => x.id === id); if (!l) return; map.setLayerZoomRange(id, l.minzoom ?? 0, MIN_ZOOM); restore.push(() => { if (map.getLayer(id)) map.setLayerZoomRange(id, l.minzoom ?? 0, l.maxzoom ?? 24); }); }
+
+  function fail(e: unknown) { if (dead) return; dead = true; detach(); opts.onError(e); }
+  function attach(style: string) {
+    if (dead || style === 'satellite' || !map.getSource('openmaptiles') || map.getLayer(LAYER)) return;
+    try {
+      active = true; dim = style === 'dark' ? 0.55 : 1; restore.length = 0;
+      if (!origin) setOrigin();
+      const firstSymbol = map.getStyle().layers.find((l: any) => l.type === 'symbol' && /label|name|poi|place/i.test(l.id));
+      const before = map.getLayer('building-3d') ? 'building-3d' : map.getLayer('ug-acc') ? 'ug-acc' : firstSymbol?.id;
+      map.addLayer(layer, before);
+      zoomCap('building-3d'); zoomCap('ug-buildings-3d'); zoomCap('building');
+      if (style !== 'dark') dress();
+      map.on('moveend', schedule); map.on('sourcedata', onData);
+      lastKey = ''; schedule();
+    } catch (e) { fail(e); }
+  }
+  /** Removes the layer and puts the basemap back. `styleGone` when setStyle already dropped everything. */
+  function detach(styleGone = false) {
+    active = false; clearTimeout(timer); clearTimeout(queueTimer); map.off('moveend', schedule); map.off('sourcedata', onData);
+    if (!styleGone) { try { if (map.getLayer(LAYER)) map.removeLayer(LAYER); for (const f of restore.splice(0)) f(); } catch { /* style already changing */ } }
+    else restore.length = 0;
+    lastKey = '';
+  }
+
+  /** Which place's building is under a screen point (checks roofs and walls, not just the ground). */
+  function pick(lngLat: { lng: number; lat: number }): string | null {
+    if (!active || map.getZoom() < MIN_ZOOM) return null;
+    const g = toLocal(lngLat.lng, lngLat.lat), e = eye();
+    for (let z = 34; z >= 0; z -= 1) {
+      const t = z / e[2], x = g[0] + (e[0] - g[0]) * t, y = g[1] + (e[1] - g[1]) * t;
+      for (const b of buildings.values()) if (z <= b.levels * FLOOR + 2 && Math.abs(x - b.cx) <= b.r && Math.abs(y - b.cy) <= b.r && inB(x, y, b)) return b.place || null;
+    }
+    return null;
+  }
+
+  return {
+    attach, detach, pick, refresh: () => { lastKey = ''; schedule(); },
+    setPlaces(p: ArchPlace[]) { places = p; lastKey = ''; schedule(); },
+    setSelected(id: string | null) { selected = id; if (active) map.triggerRepaint(); },
+    destroy() { detach(true); clearAll(); },
+    stats: () => ({ buildings: buildings.size, detailed: [...buildings.values()].filter(b => b.detail).length, verts: scenes().reduce((a, s) => a + s.count, 0) }),
+  };
+}
+export type Arch = ReturnType<typeof createArch>;

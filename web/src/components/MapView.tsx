@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CAMPUS, CAMPUS_BOUNDS, CAMPUS_CENTER, CAMPUS_ZOOM, CONFIG, MAX_BOUNDS, SITES } from '../config';
+import { ARCH3D, CAMPUS, CAMPUS_BOUNDS, CAMPUS_CENTER, CAMPUS_ZOOM, CONFIG, MAX_BOUNDS, SITES } from '../config';
 import { useStore } from '../store';
 import { resolvedMapStyle } from '../theme';
 import { iconSvgString } from './Icon';
 import type { LatLng } from '../lib/geo';
 import { STALE_SEC, ageSec, vehicleLabel } from '../lib/shuttle';
+import type { Arch } from '../lib/arch/layer';
 
 declare const maplibregl: any; // MapLibre GL JS, loaded from CDN in index.html
 
@@ -48,6 +49,9 @@ export function MapView({ visible, apiRef, filter, site }: { visible: boolean; a
   const s = useStore();
   const { locations, selectedId, select, geo, route, navigating, pickingOrigin, setPickingOrigin, origin, setOrigin, destId, byId, prefs, shuttles, shuttleRoutes, showShuttles, shuttleStops, shuttleTrail, trackedBus, setTrackedBus } = s;
   const followBusRef = useRef(true);
+  const arch = useRef<Arch | null>(null);
+  const [archReady, setArchReady] = useState(0);
+  const [archFailed, setArchFailed] = useState(false);
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<any>(null);
   const markers = useRef<{ sel?: any; me?: any; origin?: any; friend?: any; friendDest?: any; shuttles: Map<string, any> }>({ shuttles: new Map() });
@@ -75,7 +79,7 @@ export function MapView({ visible, apiRef, filter, site }: { visible: boolean; a
     if (typeof maplibregl === 'undefined') { setFailed('The map library could not be loaded. Check your connection and reload.'); return; }
     const m = new maplibregl.Map({
       container: el.current, style: styleFor(styleName), center: CAMPUS_CENTER, zoom: CAMPUS_ZOOM, maxBounds: MAX_BOUNDS,
-      minZoom: 12, maxZoom: 19.5, pitch: prefs.buildings3d ? 45 : 0, attributionControl: { compact: true }, dragRotate: true, touchPitch: true,
+      minZoom: 12, maxZoom: 19.5, pitch: prefs.buildings3d ? 45 : 0, attributionControl: { compact: true, ...(ARCH3D ? { customAttribution: '3D buildings and trees are illustrative' } : {}) }, dragRotate: true, touchPitch: true,
       fadeDuration: prefs.reduceMotion ? 0 : 300,
     });
     m.touchZoomRotate.enableRotation();
@@ -86,7 +90,8 @@ export function MapView({ visible, apiRef, filter, site }: { visible: boolean; a
       const L = latest.current;
       if (L.pickingOrigin) { L.setOrigin({ kind: 'point', pos: [e.lngLat.lat, e.lngLat.lng] }); L.setPickingOrigin(false); return; }
       const f = m.queryRenderedFeatures(e.point, { layers: ['ug-places', 'ug-places-label'].filter(id => m.getLayer(id)) })[0];
-      if (f) L.select(f.properties.id);
+      if (f) { L.select(f.properties.id); return; }
+      const hit = arch.current?.pick(e.lngLat); if (hit && !L.navigating) L.select(hit);
     });
     // Long-press (touch) or right-click drops a pin you can get walking directions to.
     const dropPin = (ll: any) => { const L = latest.current; if (L.navigating || L.pickingOrigin) return; L.setPin([ll.lat, ll.lng]); L.select('pin'); navigator.vibrate?.(30); };
@@ -132,12 +137,17 @@ export function MapView({ visible, apiRef, filter, site }: { visible: boolean; a
       bearing: () => m.getBearing(), pitch: () => m.getPitch(),
       followBus: () => { followBusRef.current = true; const mk = [...markers.current.shuttles.entries()].find(([id]) => id === trackedRef.current)?.[1]; if (mk) m.easeTo({ center: mk.__target, zoom: Math.max(m.getZoom(), 16.5), duration: prefs.reduceMotion ? 0 : 700 }); },
     };
-    return () => { m.remove(); map.current = null; };
+    if (ARCH3D) import('../lib/arch/layer').then(mod => {
+      if (map.current !== m) return;
+      arch.current = mod.createArch(m, { onError: e => { console.warn('3D buildings unavailable', e); setArchFailed(true); } });
+      setArchReady(n => n + 1);
+    }).catch(() => setArchFailed(true));
+    return () => { arch.current?.destroy(); arch.current = null; m.remove(); map.current = null; };
   }, []);
 
   // ── Switch basemap when the preference changes ──
   const lastStyle = useRef(styleName);
-  useEffect(() => { if (map.current && lastStyle.current !== styleName) { lastStyle.current = styleName; map.current.setStyle(styleFor(styleName)); } }, [styleName]);
+  useEffect(() => { if (map.current && lastStyle.current !== styleName) { lastStyle.current = styleName; arch.current?.detach(); map.current.setStyle(styleFor(styleName)); } }, [styleName]);
   useEffect(() => { if (visible && map.current) setTimeout(() => map.current?.resize(), 60); }, [visible]);
   useEffect(() => { if (map.current) map.current.getCanvas().style.cursor = pickingOrigin ? 'crosshair' : ''; }, [pickingOrigin]);
 
@@ -176,6 +186,14 @@ export function MapView({ visible, apiRef, filter, site }: { visible: boolean; a
       'text-field': ['get', 'name'], 'text-font': FONT, 'text-size': 12, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-max-width': 9, 'text-optional': true },
       paint: { 'text-color': dark ? '#e5e7eb' : '#1f2937', 'text-halo-color': dark ? '#0b1220' : '#ffffff', 'text-halo-width': 1.4 } });
   }, [ready]);
+
+  // ── Architectural 3D buildings (test copy) ──
+  useEffect(() => {
+    const a = arch.current; if (!a || !ready) return;
+    if (prefs.buildings3d) a.attach(styleName); else a.detach();
+  }, [ready, archReady, prefs.buildings3d]);
+  useEffect(() => { arch.current?.setPlaces(locations.filter(l => l.id !== 'pin')); }, [locations, archReady]);
+  useEffect(() => { arch.current?.setSelected(navigating ? destId : selectedId); }, [selectedId, destId, navigating, archReady]);
 
   // ── Data → sources ──
   useEffect(() => {
@@ -293,6 +311,7 @@ export function MapView({ visible, apiRef, filter, site }: { visible: boolean; a
     <div className="map-wrap" style={{ display: visible ? undefined : 'none' }} aria-hidden={!visible}>
       <div ref={el} className="map" role="application" aria-label="Campus map. Use the search box to find places." />
       {failed && <div className="map-banner" role="alert">{failed}</div>}
+      {ARCH3D && <div className="test-tag">{archFailed ? 'Test copy · new buildings failed to load' : 'Test copy · new 3D buildings'}</div>}
     </div>
   );
 }
