@@ -14,7 +14,7 @@ void main() { vW = aPos; vNor = aNor; vCol = aCol; vUV = aUV; vL = uLight * vec4
 export const FS = `
 precision highp float;
 varying vec3 vNor; varying vec4 vCol; varying vec3 vW; varying vec4 vL; varying vec2 vUV;
-uniform vec3 uSun; uniform vec3 uEye; uniform sampler2D uShadow; uniform sampler2D uSigns; uniform float uShadowOn; uniform vec3 uFog; uniform float uFogFar; uniform float uHi; uniform float uDim;
+uniform vec3 uSun; uniform vec3 uEye; uniform sampler2D uShadow; uniform sampler2D uSigns; uniform sampler2D uPhoto; uniform float uShadowOn; uniform vec3 uFog; uniform float uFogFar; uniform float uHi; uniform float uDim;
 ${NOISE}
 float unpack(vec4 c){ return dot(c, vec4(1.0, 1.0/255.0, 1.0/65025.0, 1.0/16581375.0)); }
 float shadowAt(float ndl){
@@ -62,6 +62,7 @@ void main() {
     base *= (0.92 + 0.14 * h1(floor(g))) * (0.45 + 0.55 * joint) * (0.7 + 0.3 * smoothstep(0.008, 0.022, abs(rr))) * (0.97 + 0.05 * vn(wp * 9.0));
   } else if (mat == 11.0) { gloss = 0.25; }
   if (mat == 10.0) base = texture2D(uSigns, vUV).rgb;
+  if (mat == 15.0) base = texture2D(uPhoto, vUV).rgb * 1.12;
   if (mat == 13.0) { float a = (1.0 - shadowAt(1.0)) * 0.3; gl_FragColor = vec4(0.0, 0.0, 0.0, a); return; } // ground shadow only
   float ndl = max(dot(n, uSun), 0.0); float sh = ndl > 0.0 ? shadowAt(ndl) : 1.0;
   float diff = max(dot(n, uSun), 0.0) * sh;
@@ -96,15 +97,17 @@ export interface Scene { buf: WebGLBuffer; count: number; hi?: boolean }
 const STRIDE = 48;
 
 export class ArchRenderer {
-  gl: WebGLRenderingContext; main: WebGLProgram; shadow: WebGLProgram; fbo: WebGLFramebuffer | null = null; shadowTex: WebGLTexture | null = null; signTex: WebGLTexture; size = 2048;
+  gl: WebGLRenderingContext; main: WebGLProgram; shadow: WebGLProgram; fbo: WebGLFramebuffer | null = null; shadowTex: WebGLTexture | null = null; signTex: WebGLTexture; photoTex: WebGLTexture; size = 2048;
   loc: Record<string, any> = {};
   constructor(gl: WebGLRenderingContext) {
     this.gl = gl; this.main = compile(gl, VS, FS); this.shadow = compile(gl, SVS, SFS);
     for (const n of ['aPos', 'aNor', 'aCol', 'aUV']) this.loc[n] = gl.getAttribLocation(this.main, n);
-    for (const n of ['uMatrix', 'uLight', 'uSun', 'uEye', 'uShadow', 'uSigns', 'uShadowOn', 'uFog', 'uFogFar', 'uHi', 'uDim']) this.loc[n] = gl.getUniformLocation(this.main, n);
+    for (const n of ['uMatrix', 'uLight', 'uSun', 'uEye', 'uShadow', 'uSigns', 'uPhoto', 'uShadowOn', 'uFog', 'uFogFar', 'uHi', 'uDim']) this.loc[n] = gl.getUniformLocation(this.main, n);
     this.loc.sPos = gl.getAttribLocation(this.shadow, 'aPos'); this.loc.sLight = gl.getUniformLocation(this.shadow, 'uLight');
     this.signTex = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, this.signTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+    this.photoTex = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, this.photoTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([209, 201, 184, 255]));
     try { this.makeShadowTarget(); } catch { this.fbo = null; }
   }
   private makeShadowTarget() {
@@ -120,6 +123,10 @@ export class ArchRenderer {
   }
   setSigns(canvas: HTMLCanvasElement) {
     const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.signTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+  setPhoto(img: HTMLImageElement) {
+    const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.photoTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   }
   upload(data: Float32Array | number[]): Scene {
@@ -140,7 +147,7 @@ export class ArchRenderer {
     gl.uniformMatrix4fv(L.uMatrix, false, matrix); gl.uniformMatrix4fv(L.uLight, false, light);
     gl.uniform3fv(L.uSun, sun); gl.uniform3fv(L.uEye, eye); gl.uniform3fv(L.uFog, fog); gl.uniform1f(L.uFogFar, fogFar); gl.uniform1f(L.uShadowOn, shadows && this.fbo ? 1 : 0); gl.uniform1f(L.uDim, dim);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.shadowTex); gl.uniform1i(L.uShadow, 0);
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.signTex); gl.uniform1i(L.uSigns, 1); gl.activeTexture(gl.TEXTURE0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.signTex); gl.uniform1i(L.uSigns, 1); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.photoTex); gl.uniform1i(L.uPhoto, 2); gl.activeTexture(gl.TEXTURE0);
     for (const s of scenes) {
       gl.bindBuffer(gl.ARRAY_BUFFER, s.buf);
       gl.enableVertexAttribArray(L.aPos); gl.vertexAttribPointer(L.aPos, 3, gl.FLOAT, false, STRIDE, 0);

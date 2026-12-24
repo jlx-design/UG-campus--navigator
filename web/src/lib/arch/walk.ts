@@ -5,6 +5,7 @@ import { buildSimple, STYLES } from './building';
 import { ArchRenderer, Scene, sunMatrix } from './render';
 import { COL, polygon, topiary, shrub, palm, gardenBed } from './environment';
 import type { World, WorldBuilding } from './layer';
+import { PHOTO_HALL, PHOTO_URL, buildPhotoHall, frontEdge, rectangleAt } from './photo';
 
 export interface WalkOptions {
   load: (to?: { lat: number; lng: number }) => Promise<World>;
@@ -147,6 +148,21 @@ export function startWalk(opts: WalkOptions) {
     }
   }
 
+  /** Swap the hall we have a picture of for the picture-fronted version (placing it from its listing if the map has no usable outline). */
+  function photoHalls(w: World) {
+    const place = w.places.find(p => PHOTO_HALL.test(p.name)); const named = w.buildings.filter(b => b.name && PHOTO_HALL.test(b.name));
+    if (!place && !named.length) return;
+    const road = (p: P2) => { let best = { d: 1e9, x: p[0], y: p[1] - 1 }; for (const r of w.roads) for (let i = 1; i < r.pts.length; i++) { const s = segDist(p[0], p[1], r.pts[i - 1], r.pts[i]); if (s.d < best.d) best = s; } return best; };
+    let hall: { ring: P2[]; front: [P2, P2] } | null = null;
+    for (const b of named) { const f = !b.holes.length && frontEdge(b.outer, p => road(p).d); if (f) { hall = { ring: b.outer, front: f }; break; } }
+    if (!hall) { const at: P2 = place ? [place.x, place.y] : [named[0].cx, named[0].cy], s = road(at); hall = rectangleAt(at, [s.x, s.y]); }
+    const h = hall, cx = h.ring.reduce((a, p) => a + p[0], 0) / h.ring.length, cy = h.ring.reduce((a, p) => a + p[1], 0) / h.ring.length;
+    const r = Math.max(...h.ring.map(p => Math.hypot(p[0] - cx, p[1] - cy)));
+    const solid = { outer: h.ring, holes: [], cx, cy, r, levels: 4, kind: 'hall', name: named[0]?.name || place?.name, photo: h.front } as any as WorldBuilding;
+    const covered = (b: WorldBuilding) => (b.name && PHOTO_HALL.test(b.name)) || inRing(b.cx, b.cy, h.ring) || inRing(cx, cy, b.outer);
+    w.buildings = [...w.buildings.filter(b => !covered(b)), solid];
+  }
+
   /** Detailed geometry for the closest buildings, simple walls and roofs for the rest (a few per call). */
   function updateDetail(budgetMs: number) {
     if (!world) return;
@@ -156,7 +172,7 @@ export function startWalk(opts: WalkOptions) {
     for (const { it, d } of near) {
       if (it.near && (d > 170 || verts + it.near.count > 900000)) { free(it.near); it.near = undefined; }
       if (it.near) { verts += it.near.count; continue; }
-      if (d < 120 && verts < 800000 && performance.now() - t0 < budgetMs) { const m = world.detail(it.b); frontage(m, it.b, world); if (m.data.length) { it.near = R.upload(m.data); verts += it.near.count; built = true; } }
+      if (d < 120 && verts < 800000 && performance.now() - t0 < budgetMs) { const front = (it.b as any).photo as [P2, P2] | undefined; let m: Mesh; if (front) { m = new Mesh(); buildPhotoHall(m, it.b.outer, front); } else { m = world.detail(it.b); frontage(m, it.b, world); } if (m.data.length) { it.near = R.upload(m.data); verts += it.near.count; built = true; } }
       if (!it.near && !it.far && d < 600) { const m = new Mesh(); buildSimple(m, it.b.outer, it.b.holes, it.b.levels, it.b.hero ? STYLES.hall : STYLES[it.b.kind]); it.far = R.upload(m.data); }
     }
     if (built) { R.setSigns(world.signs()); shadowX = 1e9; }
@@ -192,7 +208,7 @@ export function startWalk(opts: WalkOptions) {
     busy.hidden = false; busy.style.display = 'flex'; busy.textContent = 'Building the campus…';
     try {
       const w = await opts.load(to || undefined); if (stopped) return;
-      clearWorld(); world = w; items = w.buildings.map(b => ({ b }));
+      clearWorld(); photoHalls(w); world = w; items = w.buildings.map(b => ({ b }));
       buildGround(w); const t: P2 = to ? w.toLocal(to.lng, to.lat) : [0, 0]; spawn(w, t[0], t[1]); setDestination(dest);
       updateDetail(600); R.setSigns(w.signs()); shadowX = 1e9;
       if (!items.length) { busy.textContent = 'No buildings are mapped here yet. Tap Go to… or Exit.'; setTimeout(() => (busy.style.display = 'none'), 2500); }
@@ -298,6 +314,6 @@ export function startWalk(opts: WalkOptions) {
   }
   const api = { stop, debug: null as any };
   if (!gl) { busy.textContent = 'This phone cannot show the walking view. Tap Exit.'; busy.style.pointerEvents = 'none'; }
-  else { R = new ArchRenderer(gl); raf = requestAnimationFrame(frame); void travel(dest); }
+  else { R = new ArchRenderer(gl); const img = new Image(); img.onload = () => { if (!stopped) R.setPhoto(img); }; img.src = PHOTO_URL; raf = requestAnimationFrame(frame); void travel(dest); }
   return api;
 }
