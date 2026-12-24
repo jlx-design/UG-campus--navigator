@@ -1,0 +1,1 @@
+import{a as o}from"./chunk-WPXQ3HI3.js";import{c as t}from"./chunk-YPESNRLI.js";t();function m(){let n=location.pathname.match(new RegExp(`^(.*/)${o.id}/(index\\.html)?$`));return n?`${n[1]}?choose=1`:null}export{m as a};
