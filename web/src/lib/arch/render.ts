@@ -47,6 +47,7 @@ void main() {
   } else if (mat == 6.0) { // asphalt
     base *= 0.88 + 0.14 * fbm(wp * 0.5) + 0.12 * (h1(floor(wp * 40.0)) - 0.5);
   } else if (mat == 7.0) { // foliage: leaf clusters, darker in the gaps, sun-tipped
+    if (distance(uEye, vW) < 5.0) discard; // never let leaves fill the screen when walking under a tree
     vec3 q = vW * 3.4; float l = vn(q.xy + q.z * 1.7) * 0.6 + vn(q.yz * 2.1 + q.x) * 0.4;
     base *= (0.45 + 0.85 * smoothstep(0.25, 0.8, l)) * (0.75 + 0.35 * n.z);
   } else if (mat == 8.0) { // red soil / mulch

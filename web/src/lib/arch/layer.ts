@@ -11,6 +11,12 @@ import { COL } from './environment';
 export interface ArchPlace { id: string; name: string; category: string; lat: number; lng: number }
 interface B { key: string; outer: P2[]; holes: P2[][]; cx: number; cy: number; r: number; area: number; levels: number; kind: Kind; hero?: Hero; name?: string; place?: string; seed: number; detail?: Scene | null }
 
+export type WorldBuilding = B;
+export interface World {
+  buildings: B[]; roads: { cls: string; pts: P2[] }[]; places: { id: string; name: string; x: number; y: number }[]; directory: ArchPlace[];
+  toLocal: (lng: number, lat: number) => P2; detail: (b: B) => Mesh; signs: () => HTMLCanvasElement;
+}
+
 const LAYER = 'ug-arch', MIN_ZOOM = 15.5, DETAIL_R = 230, FAR_R = 1100, TREE_R = 380, VERT_BUDGET = 900000;
 const FLOOR = 3.3, FOV = 36.87 * Math.PI / 180;
 const SUN = (() => { const v = [0.55, -0.62, 0.72], l = Math.hypot(v[0], v[1], v[2]); return v.map(a => a / l); })();
@@ -34,7 +40,7 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
   let origin: any = null, unit = 1, places: ArchPlace[] = [], selected: string | null = null, dim = 1;
   let buildings = new Map<string, B>(), far: Scene | null = null, trees: Scene | null = null, ground: Scene | null = null;
   let light: number[] | null = null, shadowDirty = true, shadowAtXY: [number, number] = [0, 0];
-  let timer: any = 0, queueTimer: any = 0, queue: B[] = [], active = false, signsDirty = false, lastKey = '', dead = false;
+  let timer: any = 0, queueTimer: any = 0, queue: B[] = [], active = false, signsDirty = false, lastKey = '', dead = false, paused = false;
   const restore: (() => void)[] = [];
 
   const toLocal = (lng: number, lat: number): P2 => { const mc = (window as any).maplibregl.MercatorCoordinate.fromLngLat([lng, lat], 0); return [(mc.x - origin.x) / unit, -(mc.y - origin.y) / unit]; };
@@ -135,7 +141,7 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
 
   // ── Refresh when the view settles or tiles arrive ──
   function refresh() {
-    if (!active || !R || map.getZoom() < MIN_ZOOM || !map.getSource('openmaptiles') || map.isMoving()) return;
+    if (paused || !active || !R || map.getZoom() < MIN_ZOOM || !map.getSource('openmaptiles') || map.isMoving()) return;
     try {
       let c = centre();
       if (Math.hypot(c[0], c[1]) > 2500) { clearAll(); setOrigin(); c = [0, 0]; } // e.g. switching Legon ↔ Korle Bu
@@ -267,8 +273,31 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
     return null;
   }
 
+  /** Buildings, roads and places around the map centre, for the walking view. */
+  function world(): World {
+    if (!signs) { signs = new SignAtlas(); setSignPainter(signs.get); setHeroSigns(signs.get); }
+    clearAll(); setOrigin();
+    const list = readBuildings(); for (const b of list) classify(b);
+    const roads: World['roads'] = [], seen = new Set<string>();
+    for (const f of map.querySourceFeatures('openmaptiles', { sourceLayer: 'transportation' })) {
+      let cls = f.properties?.class as string; if (cls === 'pedestrian') cls = 'path';
+      if (!['primary', 'secondary', 'tertiary', 'minor', 'service', 'path', 'track'].includes(cls)) continue;
+      const g = f.geometry; const lines = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
+      for (const l of lines) {
+        const pts: P2[] = l.map((q: number[]) => toLocal(q[0], q[1]));
+        if (pts.length < 2 || !pts.some(q => Math.hypot(q[0], q[1]) < 800)) continue;
+        const k = `${cls}|${Math.round(pts[0][0])},${Math.round(pts[0][1])},${Math.round(pts[pts.length - 1][0])},${Math.round(pts[pts.length - 1][1])}`;
+        if (!seen.has(k)) { seen.add(k); roads.push({ cls: cls === 'track' ? 'path' : cls, pts }); }
+      }
+    }
+    return { buildings: list, roads, toLocal, detail: detailMesh, signs: () => signs!.canvas,
+      places: places.map(p => { const [x, y] = toLocal(p.lng, p.lat); return { id: p.id, name: p.name, x, y }; }),
+      directory: [...places].sort((a, b) => a.name.localeCompare(b.name)) };
+  }
+
   return {
-    attach, detach, pick, refresh: () => { lastKey = ''; schedule(); },
+    attach, detach, pick, world,
+    pause(on: boolean) { paused = on; if (!on) { lastKey = ''; clearAll(); if (active) { setOrigin(); schedule(); } } }, refresh: () => { lastKey = ''; schedule(); },
     setPlaces(p: ArchPlace[]) { places = p; lastKey = ''; schedule(); },
     setSelected(id: string | null) { selected = id; if (active) map.triggerRepaint(); },
     destroy() { detach(true); clearAll(); },

@@ -52,6 +52,29 @@ export function MapView({ visible, apiRef, filter, site }: { visible: boolean; a
   const arch = useRef<Arch | null>(null);
   const [archReady, setArchReady] = useState(0);
   const [archFailed, setArchFailed] = useState(false);
+  const walking = useRef<{ stop: () => void } | null>(null);
+  useEffect(() => () => walking.current?.stop(), []);
+  /** Game-style walk through the campus (test copy). Starts at the selected place, else where the map is. */
+  const openWalk = async () => {
+    const m = map.current, a = arch.current; if (!m || !a || walking.current) return;
+    const mod = await import('../lib/arch/walk'); if (walking.current) return;
+    const back = { center: m.getCenter(), zoom: m.getZoom(), bearing: m.getBearing(), pitch: m.getPitch() };
+    const sel = selectedId && selectedId !== 'pin' ? byId.get(selectedId) : null;
+    a.pause(true);
+    walking.current = mod.startWalk({
+      destination: sel ? { id: sel.id, name: sel.name, lat: sel.lat, lng: sel.lng } : null,
+      // Move the hidden map there so its tiles (building outlines and roads) load, then read them.
+      load: to => new Promise((resolve, reject) => {
+        let done = false;
+        const read = () => { if (done) return; done = true; clearTimeout(limit); try { resolve(a.world()); } catch (e) { reject(e); } };
+        const limit = setTimeout(read, 9000);
+        const c = to ? { lng: to.lng, lat: to.lat } : m.getZoom() < 15 ? { lng: CAMPUS_CENTER[0], lat: CAMPUS_CENTER[1] } : m.getCenter();
+        m.jumpTo({ center: c, zoom: 16.5, pitch: 0, bearing: 0 });
+        m.once('idle', read); m.triggerRepaint();
+      }),
+      onExit: () => { walking.current = null; a.pause(false); m.jumpTo(back); },
+    });
+  };
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<any>(null);
   const markers = useRef<{ sel?: any; me?: any; origin?: any; friend?: any; friendDest?: any; shuttles: Map<string, any> }>({ shuttles: new Map() });
@@ -311,6 +334,7 @@ export function MapView({ visible, apiRef, filter, site }: { visible: boolean; a
     <div className="map-wrap" style={{ display: visible ? undefined : 'none' }} aria-hidden={!visible}>
       <div ref={el} className="map" role="application" aria-label="Campus map. Use the search box to find places." />
       {failed && <div className="map-banner" role="alert">{failed}</div>}
+      {PREVIEW && archReady > 0 && !navigating && <button type="button" className="walk-btn" onClick={() => void openWalk()}>Walk the campus</button>}
       {PREVIEW && <div className="test-tag">{archFailed ? 'Test copy · new buildings failed to load' : 'Test copy · new 3D buildings'}</div>}
     </div>
   );
