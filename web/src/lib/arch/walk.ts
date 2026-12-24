@@ -3,7 +3,7 @@
 import { Mesh, P2, V3, RGB } from './mesh';
 import { buildSimple, STYLES } from './building';
 import { ArchRenderer, Scene, sunMatrix } from './render';
-import { COL } from './environment';
+import { COL, polygon, topiary, shrub, palm, gardenBed } from './environment';
 import type { World, WorldBuilding } from './layer';
 
 export interface WalkOptions {
@@ -17,6 +17,7 @@ const SUN = (() => { const v = [0.55, -0.62, 0.72], l = Math.hypot(v[0], v[1], v
 const SKY_LOW = [0.81, 0.88, 0.95];
 const CSS = `
 .wk{position:fixed;inset:0;z-index:10000;background:linear-gradient(#6f9fd6 0%,#cfe2f3 55%,#cfe2f3 100%);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;font-family:inherit;color:#111827;overflow:hidden}
+.wk .sky{position:absolute;left:0;right:0;top:0;height:62%;pointer-events:none;background-repeat:repeat-x;background-size:900px 100%;background-image:radial-gradient(ellipse 110px 26px at 14% 34%,#ffffffd9,#fff0 100%),radial-gradient(ellipse 70px 30px at 20% 31%,#ffffffcc,#fff0 100%),radial-gradient(ellipse 150px 20px at 58% 20%,#ffffffb3,#fff0 100%),radial-gradient(ellipse 90px 24px at 66% 23%,#ffffffa6,#fff0 100%),radial-gradient(ellipse 120px 18px at 88% 46%,#ffffffb3,#fff0 100%),radial-gradient(ellipse 60px 14px at 40% 52%,#ffffff99,#fff0 100%)}
 .wk canvas.wk-3d{position:absolute;inset:0;width:100%;height:100%;display:block}
 .wk button{font:inherit;font-weight:700;font-size:13px;border:0;border-radius:999px;background:#ffffffe6;color:#111827;padding:10px 14px;box-shadow:0 2px 10px #0003}
 .wk .top{position:absolute;left:12px;right:12px;top:calc(10px + env(safe-area-inset-top));display:flex;gap:8px;align-items:flex-start;justify-content:space-between;pointer-events:none}
@@ -64,7 +65,7 @@ export function collide(x: number, y: number, list: WorldBuilding[], rad = 0.55)
 
 export function startWalk(opts: WalkOptions) {
   const root = document.createElement('div'); root.className = 'wk'; root.setAttribute('role', 'application'); root.setAttribute('aria-label', 'Walk the campus');
-  root.innerHTML = `<style>${CSS}</style><canvas class="wk-3d"></canvas>
+  root.innerHTML = `<style>${CSS}</style><div class="sky"></div><canvas class="wk-3d"></canvas>
     <div class="top"><canvas class="map" width="224" height="224" aria-label="Small map"></canvas>
       <div class="col"><button data-a="exit">✕ Exit</button><button data-a="goto">Go to…</button><button data-a="view">First person</button></div></div>
     <div class="where" hidden></div><div class="stick" aria-label="Move"><div class="knob"></div></div><button class="run">Run</button>
@@ -72,6 +73,7 @@ export function startWalk(opts: WalkOptions) {
     <div class="busy">Building the campus…</div>`;
   document.body.appendChild(root);
   const $ = <T extends HTMLElement>(s: string) => root.querySelector(s) as T;
+  const sky = $('.sky');
   const cv = $<HTMLCanvasElement>('.wk-3d'), mini = $<HTMLCanvasElement>('.map'), mc = mini.getContext('2d')!, where = $('.where'), knob = $('.knob'), stick = $('.stick'), runBtn = $('.run'), list = $('.list'), rows = $('.rows'), busy = $('.busy'), search = $<HTMLInputElement>('input');
   const gl = cv.getContext('webgl', { antialias: true, alpha: true, preserveDrawingBuffer: false }) as WebGLRenderingContext | null;
 
@@ -112,6 +114,7 @@ export function startWalk(opts: WalkOptions) {
         if (count >= 500 || taken.has(k) || Math.hypot(x, y) > 600) continue; taken.add(k); if (blocked(x, y)) continue;
         const h = Math.abs(Math.round(x * 13 + y * 7)); count++;
         if (h % 9 === 0) { t.cylinder([x, y, 0], 0.1, 6, COL.lamp, 6, 11); t.box([x - 0.25, y - 0.2, 5.9], [1, 0, 0], [0, 1, 0], 0.7, 0.4, 0.2, COL.lamp, 11); continue; }
+        if (h % 7 === 0) { palm(t, x, y, 6 + (h % 3), h % 11); continue; }
         const th = 5 + (h % 5), leaf = [COL.leafA, COL.leafB, COL.leafC][h % 3];
         t.cylinder([x, y, 0], 0.22, th * 0.48, COL.trunk, 6);
         t.blob([x, y, th * 0.68], th * 0.29, leaf, 7, h % 17, 1.1, 0.9, 1);
@@ -123,6 +126,27 @@ export function startWalk(opts: WalkOptions) {
     if (t.data.length) statics.push(R.upload(t.data));
   }
 
+  /** Paved forecourt, clipped conifers, flower beds and palms at the front of halls and the library (decoration). */
+  function frontage(m: Mesh, b: WorldBuilding, w: World) {
+    if (b.holes.length || !(b.hero || b.kind === 'library')) return;
+    const ring = b.outer; let e = 0, L = 0;
+    for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (l > L) { L = l; e = i; } }
+    if (L < 14) return;
+    const a = ring[e], q = ring[(e + 1) % ring.length], u: P2 = [(q[0] - a[0]) / L, (q[1] - a[1]) / L];
+    let n: P2 = [u[1], -u[0]]; if (inRing(a[0] + (u[0] * L) / 2 + n[0], a[1] + (u[1] * L) / 2 + n[1], ring)) n = [-n[0], -n[1]];
+    const units = Math.floor((L - 2) / 8.4), c = b.hero && units >= 3 ? (L - units * 8.4) / 2 + (Math.floor(units / 2) + 0.5) * 8.4 : L / 2;
+    const at = (s: number, d: number): P2 => [a[0] + u[0] * (c + s) + n[0] * d, a[1] + u[1] * (c + s) + n[1] * d];
+    const clear = (p: P2, r: number) => !w.buildings.some(o => o !== b && inside(p[0], p[1], o)) && !w.roads.some(rd => rd.cls !== 'path' && rd.pts.some((x, i) => i && segDist(p[0], p[1], rd.pts[i - 1], x).d < r + 3));
+    let depth = 0; while (depth < 18 && clear(at(0, depth + 3), 0)) depth += 3;
+    if (depth >= 6) polygon(m, [at(-7, 0), at(7, 0), at(7, depth), at(-7, depth)], 0.035, [0.85, 0.72, 0.54], 14);
+    for (const side of [-1, 1]) {
+      let p = at(side * 5.8, 3); if (clear(p, 1)) topiary(m, p[0], p[1], 6.2, side + 3);
+      p = at(side * 7, 5); if (clear(p, 1)) shrub(m, p[0], p[1], 1.2, side + 5, true);
+      p = at(side * 12.5, 8); if (depth >= 9 && clear(p, 4)) gardenBed(m, p[0], p[1], 4, 3, side + 2);
+      p = at(side * 17.5, 5); if (clear(p, 1)) palm(m, p[0], p[1], 7.5, side + 1);
+    }
+  }
+
   /** Detailed geometry for the closest buildings, simple walls and roofs for the rest (a few per call). */
   function updateDetail(budgetMs: number) {
     if (!world) return;
@@ -132,7 +156,7 @@ export function startWalk(opts: WalkOptions) {
     for (const { it, d } of near) {
       if (it.near && (d > 170 || verts + it.near.count > 900000)) { free(it.near); it.near = undefined; }
       if (it.near) { verts += it.near.count; continue; }
-      if (d < 120 && verts < 800000 && performance.now() - t0 < budgetMs) { const m = world.detail(it.b); if (m.data.length) { it.near = R.upload(m.data); verts += it.near.count; built = true; } }
+      if (d < 120 && verts < 800000 && performance.now() - t0 < budgetMs) { const m = world.detail(it.b); frontage(m, it.b, world); if (m.data.length) { it.near = R.upload(m.data); verts += it.near.count; built = true; } }
       if (!it.near && !it.far && d < 600) { const m = new Mesh(); buildSimple(m, it.b.outer, it.b.holes, it.b.levels, it.b.hero ? STYLES.hall : STYLES[it.b.kind]); it.far = R.upload(m.data); }
     }
     if (built) { R.setSigns(world.signs()); shadowX = 1e9; }
@@ -234,7 +258,8 @@ export function startWalk(opts: WalkOptions) {
     gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);
     if (beacon) visible.push(beacon);
     const aspect = W / H, fov = aspect < 1 ? 1.15 : 0.95;
-    R.draw(visible, viewProj(eye, at, fov, aspect), light, SUN, eye, SKY_LOW, 650, true);
+    R.draw(visible, viewProj(eye, at, fov, aspect), light, SUN, eye, SKY_LOW, 650, true, 1.07);
+    sky.style.backgroundPositionX = `${Math.round(-yaw * 260)}px`;
     api.debug = { x: px, y: py, yaw, buildings: items.length, detailed: items.filter(i => i.near).length };
   }
 

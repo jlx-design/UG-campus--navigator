@@ -56,6 +56,10 @@ void main() {
     float s = vn(wp * 18.0); base *= 0.75 + 0.35 * s;
   } else if (mat == 12.0) { // large floor tiles
     vec2 f = fract(wp * 1.6); base *= 0.92 + 0.08 * smoothstep(0.0, 0.04, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)));
+  } else if (mat == 14.0) { // square paving with rounded-square inlay, like the garden walks
+    vec2 g = wp * 1.25; vec2 f = fract(g) - 0.5; float joint = smoothstep(0.0, 0.025, 0.5 - max(abs(f.x), abs(f.y)));
+    vec2 d = abs(f) - vec2(0.2); float rr = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - 0.12;
+    base *= (0.92 + 0.14 * h1(floor(g))) * (0.45 + 0.55 * joint) * (0.7 + 0.3 * smoothstep(0.008, 0.022, abs(rr))) * (0.97 + 0.05 * vn(wp * 9.0));
   } else if (mat == 11.0) { gloss = 0.25; }
   if (mat == 10.0) base = texture2D(uSigns, vUV).rgb;
   if (mat == 13.0) { float a = (1.0 - shadowAt(1.0)) * 0.3; gl_FragColor = vec4(0.0, 0.0, 0.0, a); return; } // ground shadow only

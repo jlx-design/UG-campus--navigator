@@ -73,22 +73,22 @@ function hallWall(m: Mesh, f: ReturnType<typeof frame>, levels: number, top: num
   const entU = entrance && units >= 3 ? Math.floor(units / 2) : -1;
   for (let f0 = 0; f0 < levels; f0++) {
     const z0 = f0 === 0 ? PL : f0 * F, z1 = (f0 + 1) * F;
-    const holes: [number, number][] = []; const hz0 = f0 === 0 ? 0.9 : f0 * F + 0.95, hz1 = f0 === 0 ? 3.0 : f0 * F + 2.75;
+    const holes: [number, number][] = []; const hz0 = f0 === 0 ? 0.75 : f0 * F + 0.95, hz1 = f0 === 0 ? 3.05 : f0 * F + 2.9;
     for (let k = 0; k < units; k++) {
       if (k === entU) continue;
       const s = m0 + k * unit;
-      holes.push([s + 0.5, s + 2.9], [s + 3.3, s + 5.7]);
+      holes.push([s + 0.45, s + 2.95], [s + 3.15, s + 5.65]);
     }
     wallRow(m, P, L, z0, z1, hz0, hz1, holes, pal.wall);
     for (const [a, b] of holes) {
       if (f0 === 0) { hole(m, P, a, b, hz0, hz1, 0.25, pal.wall, sh(pal.grille, 0.6)); grid(m, P, a, b, hz0, hz1, -0.12, pal.grille, 0.22, 0.04); }
-      else { // recessed balcony: dark room, door + window inside, rail across the front
-        hole(m, P, a, b, hz0 - 0.95 + 0.15, hz1, 1.3, pal.wall, pal.dark);
-        rect(m, P, a + 0.1, b - 0.1, hz0 - 0.75, hz1 - 0.1, -1.27, hex('#23272b'), 1);
-        for (const s2 of [a + 0.1, (a + b) / 2, b - 0.1]) rect(m, P, s2 - 0.035, s2 + 0.035, hz0 - 0.75, hz1 - 0.1, -1.25, hex('#3b2a24'), 11);
-        rect(m, P, a + 0.1, b - 0.1, hz0 + 0.2, hz0 + 0.26, -1.25, hex('#3b2a24'), 11);
-        rect(m, P, a, b, hz0 - 0.05, hz0 + 0.03, 0.02, hex('#2b2321'), 11);
-        for (let s2 = a + 0.25; s2 < b; s2 += 0.35) rect(m, P, s2 - 0.012, s2 + 0.012, hz0 - 0.8, hz0, -0.08, hex('#2b2321'), 11);
+      else { // recessed balcony: deep dark loggia, thin rail, ledge and two slots below
+        hole(m, P, a, b, hz0, hz1, 1.3, pal.wall, pal.dark);
+        rect(m, P, a + 0.25, a + 1.15, hz0, hz1 - 0.35, -1.27, hex('#2a2422'), 0);
+        rect(m, P, a, b, hz0 + 0.42, hz0 + 0.48, -0.03, hex('#4a3a34'), 11);
+        for (let s2 = a + 0.2; s2 < b; s2 += 0.4) rect(m, P, s2 - 0.012, s2 + 0.012, hz0, hz0 + 0.45, -0.03, hex('#4a3a34'), 11);
+        rect(m, P, a - 0.08, b + 0.08, hz0 - 0.1, hz0, 0.06, hex('#3b2a24'), 0);
+        for (const s2 of [a + 0.3, b - 1.05]) rect(m, P, s2, s2 + 0.75, hz0 - 0.5, hz0 - 0.42, 0.015, pal.dark, 0);
       }
     }
     // vents in the solid bays: two pairs of small squares + slot vents below (seen on the reference)
@@ -109,43 +109,42 @@ function arch(s0: number, s1: number, zs: number, seg = 12): [number, number][] 
 }
 
 function jnaEntrance(m: Mesh, f: ReturnType<typeof frame>, c: number, levels: number, top: number, name?: string) {
-  const pal = PAL.jna, { P, u, n } = f, hw = 3.6, pj = 1.6, h = top + 0.6;
-  // Tower: front + sides, arched glazing in the upper part
-  m.quad(P(c - hw, 0, 0), P(c - hw, 0, pj), P(c - hw, h, pj), P(c - hw, h, 0), sh(pal.wall, 0.9), 2);
-  m.quad(P(c + hw, 0, pj), P(c + hw, 0, 0), P(c + hw, h, 0), P(c + hw, h, pj), sh(pal.wall, 0.9), 2);
-  const g0 = c - 1.5, g1 = c + 1.5, gz0 = 2 * F + 0.3, gzA = h - 3.6;
-  rect(m, P, c - hw, c - 1.6, 0, gz0, pj, pal.wall); rect(m, P, c + 1.6, c + hw, 0, gz0, pj, pal.wall); rect(m, P, c - 1.6, c + 1.6, 3.0, gz0, pj, pal.wall); rect(m, P, c - 1.6, c + 1.6, 0, PL, pj, pal.base);
-  rect(m, P, c - hw, g0, gz0, h, pj, pal.wall); rect(m, P, g1, c + hw, gz0, h, pj, pal.wall);
-  rect(m, P, g0, g1, gz0, gzA, pj - 0.2, hex('#2b3138'), 1);
-  const ar = arch(g0, g1, gzA);
-  for (let i = 0; i < ar.length - 1; i++) { // arch glass + wall above the arch
+  const pal = PAL.jna, { P, u, n } = f, hw = 3.7, pj = 2.4, h = top + 0.6, pz = 2 * F - 0.1, wall = hex('#f3ecdc'), bar = hex('#2e211d'), glass = hex('#222a33');
+  const g0 = c - 2.05, g1 = c + 2.05, gz0 = pz + 0.55, gzA = h - 2.75;
+  // Tower from the second floor up: sides, soffit and front around the window
+  m.quad(P(c - hw, pz, 0), P(c - hw, pz, pj), P(c - hw, h, pj), P(c - hw, h, 0), sh(wall, 0.9), 2);
+  m.quad(P(c + hw, pz, pj), P(c + hw, pz, 0), P(c + hw, h, 0), P(c + hw, h, pj), sh(wall, 0.9), 2);
+  m.quad(P(c - hw, pz, 0), P(c + hw, pz, 0), P(c + hw, pz, pj), P(c - hw, pz, pj), sh(wall, 0.7), 2);
+  rect(m, P, c - hw, c + hw, pz, gz0, pj, wall); rect(m, P, c - hw, g0, gz0, h, pj, wall); rect(m, P, g1, c + hw, gz0, h, pj, wall);
+  rect(m, P, g0, g1, gz0, gzA, pj - 0.2, glass, 1);
+  const ar = arch(g0, g1, gzA, 16);
+  for (let i = 0; i < ar.length - 1; i++) {
     const [s0, z0] = ar[i], [s1, z1] = ar[i + 1];
-    m.quad(P(s0, gzA, pj - 0.2), P(s1, gzA, pj - 0.2), P(s1, z1, pj - 0.2), P(s0, z0, pj - 0.2), hex('#2b3138'), 1);
-    m.quad(P(s0, z0, pj), P(s1, z1, pj), P(s1, h, pj), P(s0, h, pj), pal.wall, 2);
-    m.quad(P(s0, z0, pj), P(s0, z0, pj - 0.2), P(s1, z1, pj - 0.2), P(s1, z1, pj), sh(pal.wall, 0.7), 2);
+    m.quad(P(s0, gzA, pj - 0.2), P(s1, gzA, pj - 0.2), P(s1, z1, pj - 0.2), P(s0, z0, pj - 0.2), glass, 1);
+    m.quad(P(s0, z0, pj), P(s1, z1, pj), P(s1, h, pj), P(s0, h, pj), wall, 2);
+    m.quad(P(s0, z0, pj), P(s0, z0, pj - 0.2), P(s1, z1, pj - 0.2), P(s1, z1, pj), sh(wall, 0.7), 2);
   }
-  for (const s of [g0 + 0.75, c, g1 - 0.75]) rect(m, P, s - 0.045, s + 0.045, gz0, gzA + Math.sqrt(Math.max(0, 1.5 * 1.5 - (s - c) ** 2)), pj - 0.17, hex('#3a2a25'), 11);
-  for (let z = gz0; z < gzA; z += 1.05) rect(m, P, g0, g1, z - 0.04, z + 0.04, pj - 0.17, hex('#3a2a25'), 11);
-  for (const s of [g0 + 0.35, g1 - 1.1]) for (const z of [gz0 + 1.2, gz0 + 2.25]) m.quad(P(s, z, pj - 0.15), P(s + 0.75, z, pj - 0.15), P(s + 0.75, z + 0.7, pj + 0.05), P(s, z + 0.7, pj + 0.05), hex('#6d7883'), 1); // open awning panes
-  hole(m, P, g0, g1, 2 * F + 0.3, 2 * F + 0.3, 0, pal.wall, pal.wall);
+  const r = (g1 - g0) / 2;
+  for (const s of [g0 + 0.03, g0 + r / 2, c, g1 - r / 2, g1 - 0.03]) rect(m, P, s - 0.045, s + 0.045, gz0, gzA + Math.sqrt(Math.max(0, r * r - (s - c) ** 2)), pj - 0.17, bar, 11);
+  for (let z = gz0; z <= gzA + 0.01; z += (gzA - gz0) / 4) rect(m, P, g0, g1, z - 0.045, z + 0.045, pj - 0.16, bar, 11);
+  const band = (gz0 + gzA) / 2; rect(m, P, g0, g1, band - 0.3, band + 0.25, pj - 0.15, hex('#cdb08a'), 0);
+  for (const s of [c - 1.0, c + 0.1]) for (const z of [gz0 + (gzA - gz0) * 0.2, gz0 + (gzA - gz0) * 0.72]) m.quad(P(s, z, pj - 0.14), P(s + 0.9, z, pj - 0.14), P(s + 0.9, z + 0.85, pj + 0.3), P(s, z + 0.85, pj + 0.3), hex('#77879a'), 1);
   // Gable roof and dark fascia
-  const ridge = h + 2.4, ov = 0.6;
+  const ridge = h + 2.3, ov = 0.6;
   m.quad(P(c - hw - ov, h, pj + ov), P(c, ridge, pj + ov), P(c, ridge, -1), P(c - hw - ov, h, -1), pal.roof, 3);
   m.quad(P(c, ridge, pj + ov), P(c + hw + ov, h, pj + ov), P(c + hw + ov, h, -1), P(c, ridge, -1), sh(pal.roof, 0.9), 3);
-  m.tri(P(c - hw, h, pj), P(c + hw, h, pj), P(c, ridge - 0.3, pj), pal.wall, 2);
-  m.quad(P(c - hw - ov, h - 0.25, pj + ov), P(c, ridge - 0.25, pj + ov), P(c, ridge, pj + ov + 0.02), P(c - hw - ov, h, pj + ov + 0.02), pal.fascia);
-  m.quad(P(c, ridge - 0.25, pj + ov), P(c + hw + ov, h - 0.25, pj + ov), P(c + hw + ov, h, pj + ov + 0.02), P(c, ridge, pj + ov + 0.02), pal.fascia);
-  // Two-storey portico: four white columns carrying a flat slab
-  const pz = 2 * F - 0.1, pd = pj + 3.2;
-  m.box(P(c - hw, pz, pj), [u[0], u[1], 0], [n[0], n[1], 0], 2 * hw, pd - pj + 0.3, 0.35, pal.trim, 0, true, true);
-  for (const s of [c - hw + 0.35, c - 1.3, c + 1.3, c + hw - 0.35]) m.cylinder(P(s, 0, pd - 0.1), 0.2, pz, pal.trim, 14);
-  // Recessed entrance with maroon doors and the name board
-  const Pt: Pf = (s, z, d) => P(s, z, d + pj);
-  hole(m, Pt, c - 1.6, c + 1.6, PL, 3.0, 0.45, pal.wall, sh(pal.wall, 0.75));
-  for (const s of [c - 1.15, c + 0.05]) { rect(m, P, s, s + 1.1, PL, 2.75, pj - 0.42, hex('#5e2b2c'), 0); rect(m, P, s + 0.14, s + 0.96, 1.0, 2.6, pj - 0.4, hex('#39434d'), 1); }
-  for (const s of [c - 3.0, c + 2.4]) { rect(m, P, s, s + 0.6, 1.0, 2.6, pj + 0.01, sh(pal.grille, 0.6), 0); grid(m, P, s, s + 0.6, 1.0, 2.6, pj + 0.03, pal.grille, 0.2, 0.035); }
-  sign(m, P, c, 3.25, pj + 0.03, 2.2, 0.55, name, true);
-  steps(m, f, c, hw + 0.5, pj, 3);
+  m.tri(P(c - hw, h, pj), P(c + hw, h, pj), P(c, ridge - 0.25, pj), wall, 2);
+  m.quad(P(c - hw - ov, h - 0.3, pj + ov), P(c, ridge - 0.3, pj + ov), P(c, ridge, pj + ov + 0.02), P(c - hw - ov, h, pj + ov + 0.02), pal.fascia);
+  m.quad(P(c, ridge - 0.3, pj + ov), P(c + hw + ov, h - 0.3, pj + ov), P(c + hw + ov, h, pj + ov + 0.02), P(c, ridge, pj + ov + 0.02), pal.fascia);
+  // Paired white columns carrying the tower
+  for (const s of [-3.4, -2.6, 2.6, 3.4]) { m.cylinder(P(c + s, 0, pj - 0.25), 0.19, pz, pal.trim, 14); m.box(P(c + s - 0.26, 0, pj - 0.51), [u[0], u[1], 0], [n[0], n[1], 0], 0.52, 0.52, 0.3, pal.base, 0, true, true); }
+  // Entrance wall: dark windows above, name board, maroon doors, side grilles
+  for (const s of [c - 2.1, c - 0.65, c + 0.8]) { rect(m, P, s, s + 1.3, 4.3, 5.6, 0.02, pal.dark, 1); rect(m, P, s + 0.62, s + 0.68, 4.3, 5.6, 0.04, bar, 11); }
+  rect(m, P, c - 1.45, c + 1.45, PL, 3.05, 0.02, hex('#d8cbb0'), 2);
+  for (const s of [c - 1.15, c + 0.05]) { rect(m, P, s, s + 1.1, PL, 2.75, 0.04, hex('#5e2b2c'), 0); rect(m, P, s + 0.14, s + 0.96, 1.0, 2.6, 0.06, hex('#39434d'), 1); }
+  for (const s of [c - 2.25, c + 1.65]) { rect(m, P, s, s + 0.6, 1.0, 2.6, 0.02, sh(pal.grille, 0.6), 0); grid(m, P, s, s + 0.6, 1.0, 2.6, 0.04, pal.grille, 0.2, 0.035); }
+  sign(m, P, c, 3.55, 0.08, 1.75, 0.45, name, true);
+  steps(m, f, c, hw + 0.3, pj - 0.2, 3);
 }
 
 function seyEntrance(m: Mesh, f: ReturnType<typeof frame>, c: number, levels: number, top: number, name?: string) {

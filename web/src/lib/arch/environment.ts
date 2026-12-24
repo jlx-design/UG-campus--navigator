@@ -43,9 +43,9 @@ export function tree(m: Mesh, x: number, y: number, h: number, seed: number) {
 export function topiary(m: Mesh, x: number, y: number, h: number, seed: number) {
   m.cylinder([x, y, 0], 0.12, h * 0.2, COL.trunk, 6);
   // spiral: a stack of tapering tiers with tight waists, like the clipped conifers at the halls
-  const tiers = Math.max(4, Math.round(h / 1.4));
-  for (let i = 0; i < tiers; i++) { const t = i / (tiers - 1), r = h * (0.17 - 0.12 * t) + 0.12, a = i * 1.9 + seed;
-    m.blob([x + Math.cos(a) * r * 0.15, y + Math.sin(a) * r * 0.15, h * (0.2 + 0.74 * t)], r, COL.leafC.map(v => v * (0.92 + 0.12 * (i % 2))) as any, 7, seed + i, 1, 0.55); }
+  const tiers = Math.max(5, Math.round(h / 0.9));
+  for (let i = 0; i < tiers; i++) { const t = i / (tiers - 1), r = h * (0.16 - 0.11 * t) + 0.12, a = i * 1.9 + seed;
+    m.blob([x + Math.cos(a) * r * 0.15, y + Math.sin(a) * r * 0.15, h * (0.2 + 0.74 * t)], r, COL.leafC.map(v => v * (0.92 + 0.12 * (i % 2))) as any, 7, seed + i, 1, 0.8); }
   m.blob([x, y, h * 0.98], 0.18, COL.leafC, 7, seed);
 }
 
