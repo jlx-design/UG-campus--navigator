@@ -4,6 +4,8 @@
 import { Mesh, P2, RGB, cleanRing } from './mesh';
 import { COL, palm, polygon, shrub, spiky } from './environment';
 
+import { Fit, balmeSquare, fitSquare } from './square';
+
 type Box = [number, number, number, number]; // s0, s1, o0, o1
 export interface Landmark {
   id: string; name: RegExp; url: string;
@@ -22,7 +24,7 @@ export const LANDMARKS: Landmark[] = [
   { ...HALL, id: 'jna', name: /^jean nelson aka hall$/i, board: 12 },
   { ...HALL, id: 'limann', name: /^(dr\.? )?hilla limann hall$/i, board: 14 },
   // The pond in the owner's photo is the listed fountain, so the library looks towards it.
-  { id: 'balme', name: /^the balme library$/i, url: 'models/balme.bin', solid: [[-9.6, 9.6, -17, 5.2], [-37, -21, -30, 4.6], [21, 37, -30, 4.6], [-21, -9.6, -13, -2], [9.6, 21, -13, -2]], levels: 5, middle: [0, -13], door: 1.1, stand: 44, faces: { lat: 5.6510737, lng: -0.1870479 } },
+  { id: 'balme', name: /^the balme library$/i, url: 'models/balme.bin', solid: [[-9.6, 9.6, -17, 5.2], [-37, -21, -30, 4.6], [21, 37, -30, 4.6], [-21, -9.6, -13, -2], [9.6, 21, -13, -2]], levels: 5, middle: [0, -13], door: 0, stand: 119, faces: { lat: 5.6510737, lng: -0.1870479 } },
   { id: 'greathall', name: /^great hall$/i, url: 'models/greathall.bin', solid: [[-15.8, 15.8, -31.6, 5.6], [-32.2, -15.8, -10, -4], [15.8, 32.2, -10, -4], [-27.8, -19.2, 4.7, 13.3]], levels: 4, middle: [0, -13], door: 0, stand: 38, away: true },
 ];
 export const landmarkFor = (name?: string) => (name ? LANDMARKS.find(l => l.name.test(name.trim()) || (l.id === 'balme' && /^balme library$/i.test(name.trim()))) : undefined);
@@ -55,7 +57,7 @@ export function placeModel(l: Landmark, buf: ArrayBuffer, ps: Pose): Float32Arra
 }
 
 /** Ground and planting in front, laid out like the photos (decoration). */
-export function garden(m: Mesh, l: Landmark, ps: Pose) {
+export function garden(m: Mesh, l: Landmark, ps: Pose, fit?: Fit) {
   const c = l.door, P = (s: number, o: number) => at(ps, c + s, o);
   const slab = (s0: number, s1: number, o0: number, o1: number, z: number, col: RGB, mat: number) => polygon(m, [P(s0, o0), P(s1, o0), P(s1, o1), P(s0, o1)], z, col, mat);
   const block = (s0: number, s1: number, o0: number, o1: number, h: number, col: RGB, mat = 0, z = 0) => { const p = P(s0, o0); m.box([p[0], p[1], z], [ps.u[0], ps.u[1], 0], [ps.n[0], ps.n[1], 0], s1 - s0, o1 - o0, h, col, mat); };
@@ -75,11 +77,7 @@ export function garden(m: Mesh, l: Landmark, ps: Pose) {
     for (const [s, r] of [[-6.6, 1.6], [6.1, 1.25]]) { const p = P(s, 4); m.cylinder([p[0], p[1], 0], 0.09, r, COL.trunk, 6); m.blob([p[0], p[1], r * 1.15], r, COL.leafA, 7, r * 9, 1, 0.85); }
     for (let s = -14.8; s < -5.8; s += 0.55) { const p = P(s, 4.7 + (Math.round(s * 7) % 3) * 0.12); spiky(m, p[0], p[1], 0.5, Math.round(s * 9), [0.3, 0.44, 0.16]); }
   } else if (l.id === 'balme') {
-    slab(-40, 38, 5, 15, 0.1, [0.5, 0.51, 0.52], 6); slab(-4, 4, 5.4, 9, 0.115, [0.86, 0.79, 0.68], 12);
-    for (const [a, b] of [[-38, -6], [6, 36]]) { block(a, b, 15, 15.45, 0.75, [0.64, 0.5, 0.36], 22); block(a, b, 14.95, 15.5, 0.1, [0.8, 0.76, 0.68], 0, 0.75); }
-    hedge(-18, -9.5, 1.2); hedge(9.5, 20, 1.2); hedge(-7.5, -4.4, 6.6, 0.45); hedge(4.6, 7.5, 6.6, 0.45);
-    for (const s of [-31, -12, 17, 34]) tall(s, 9.5, 7.2);
-    for (const [s, r] of [[-20, 2.7], [23, 1.9]]) { const p = P(s, 9); m.cylinder([p[0], p[1], 0], 0.2, r * 1.5, COL.trunk, 7); for (let i = 0; i < 6; i++) m.blob([p[0] + Math.cos(i * 1.9) * r * 0.55, p[1] + Math.sin(i * 1.9) * r * 0.55, r * (1.5 + 0.22 * i)], r * 0.62, i % 2 ? COL.leafC : COL.leafA, 7, i + s, 1, 0.85); }
+    balmeSquare(m, ps, fit ?? fitSquare(ps, []));
   } else if (l.id === 'greathall') {
     slab(-19, 32, 7, 30, 0.1, [0.84, 0.77, 0.67], 23); slab(-6, 6, 5.6, 7.4, 0.11, [0.84, 0.77, 0.67], 23);
     for (const s of [-13, 13]) block(s - 1.3, s + 1.3, 26, 27.3, 0.95, [0.93, 0.92, 0.89]);
@@ -90,11 +88,11 @@ export function garden(m: Mesh, l: Landmark, ps: Pose) {
   }
 }
 
-export interface Site { l: Landmark; pose: Pose; data: ArrayBuffer }
+export interface Site { l: Landmark; pose: Pose; data: ArrayBuffer; fit?: Fit }
 const hit = (x: number, y: number, r: P2[]) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[i], b = r[j]; if ((a[1] > y) !== (b[1] > y) && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 /** Swaps the buildings we have models of into a list, on their map outline or else at their listed position. */
 export function swapIn<B extends { key: string; outer: P2[]; holes: P2[][]; cx: number; cy: number; r: number; area: number; name?: string; site?: Site; hidden?: boolean }>(
-  list: B[], roads: { cls: string; pts: P2[] }[], places: { id: string; name: string; x: number; y: number }[], models: Map<string, ArrayBuffer>, toLocal: (lng: number, lat: number) => P2): B[] {
+  list: B[], roads: { cls: string; pts: P2[] }[], places: { id: string; name: string; x: number; y: number }[], models: Map<string, ArrayBuffer>, toLocal: (lng: number, lat: number) => P2, waters: P2[][] = []): B[] {
   const road = (p: P2): P2 => { let d = 1e9, best: P2 = [p[0], p[1] - 1]; for (const r of roads) if (r.cls !== 'path') for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))), q: P2 = [a[0] + dx * t, a[1] + dy * t], e = Math.hypot(p[0] - q[0], p[1] - q[1]); if (e < d) { d = e; best = q; } } return best; };
   for (const l of LANDMARKS) {
     const data = models.get(l.url), place = places.find(p => l.name.test(p.name));
@@ -103,7 +101,7 @@ export function swapIn<B extends { key: string; outer: P2[]; holes: P2[][]; cx: 
     const c: P2 = named ? [named.cx, named.cy] : [place.x, place.y], to = l.faces ? toLocal(l.faces.lng, l.faces.lat) : road(c), k = l.away ? -1 : 1;
     const pose = stand(l, c, [(to[0] - c[0]) * k, (to[1] - c[1]) * k], named?.outer);
     const parts = l.solid.map(([s0, s1, o0, o1], i) => { const outer = [at(pose, s0, o1), at(pose, s1, o1), at(pose, s1, o0), at(pose, s0, o0)], m = at(pose, (s0 + s1) / 2, (o0 + o1) / 2);
-      return { key: `${l.id}${i}:${Math.round(m[0])},${Math.round(m[1])}`, outer, holes: [], cx: m[0], cy: m[1], r: Math.hypot(s1 - s0, o1 - o0) / 2, area: (s1 - s0) * (o1 - o0), levels: l.levels, kind: 'generic', seed: 1, name: place.name, place: place.id, ...(i ? { hidden: true } : { site: { l, pose, data } }) } as unknown as B; });
+      return { key: `${l.id}${i}:${Math.round(m[0])},${Math.round(m[1])}`, outer, holes: [], cx: m[0], cy: m[1], r: Math.hypot(s1 - s0, o1 - o0) / 2, area: (s1 - s0) * (o1 - o0), levels: l.levels, kind: 'generic', seed: 1, name: place.name, place: place.id, ...(i ? { hidden: true } : { site: { l, pose, data, fit: l.id === 'balme' ? fitSquare(pose, roads, waters) : undefined } }) } as unknown as B; });
     list = [...list.filter(b => b !== named && !parts.some(p => hit(b.cx, b.cy, p.outer) || (b.area < 6000 && (hit(p.cx, p.cy, b.outer) || b.outer.some(q => hit(q[0], q[1], p.outer)) || p.outer.some(q => hit(q[0], q[1], b.outer)))))), ...parts];
   }
   return list;

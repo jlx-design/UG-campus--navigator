@@ -84,10 +84,12 @@ void main() {
   float dn = distance(uEye, vW), close = clamp(1.0 - dn / 22.0, 0.0, 1.0);
   if (mat == 5.0) base *= 1.0 + close * (0.75 * (vn(wp * 26.0 + vn(wp * 9.0) * 3.0) - 0.5) + 0.5 * (vn(wp * 71.0) - 0.5));
   if (mat == 6.0) base = vCol.rgb * (0.9 + 0.14 * fbm(wp * 0.5) + close * 0.34 * (vn(wp * 85.0) - 0.5) + close * 0.16 * (vn(wp * 210.0) - 0.5));
-  else if (mat == 22.0) { // rough stone walling
-    vec2 q = vec2(abs(n.x) > abs(n.y) ? vW.y : vW.x, vW.z) * vec2(2.6, 3.4); if (abs(n.z) > 0.5) q = wp * 3.0; vec2 c = floor(q), f = fract(q); float a = 9.0, b = 9.0; vec2 id = c;
+  else if (mat == 22.0 || mat == 28.0) { // rough stone walling (28: smaller, evener stones)
+    float fine = mat == 28.0 ? 1.75 : 1.0;
+    vec2 q = vec2(abs(n.x) > abs(n.y) ? vW.y : vW.x, vW.z) * vec2(2.6, 3.4); if (abs(n.z) > 0.5) q = wp * 3.0; q *= fine; vec2 c = floor(q), f = fract(q); float a = 9.0, b = 9.0; vec2 id = c;
     for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) { vec2 g = vec2(float(x), float(y)); vec2 o = g + vec2(h1(c + g), h1(c + g + 7.7)) - f; float e = dot(o, o); if (e < a) { b = a; a = e; id = c + g; } else if (e < b) b = e; }
-    base *= (0.62 + 0.85 * h1(id + 1.3)) * vec3(1.0, 0.92 + 0.16 * h1(id + 4.0), 0.85 + 0.25 * h1(id + 9.0)) * (0.35 + 0.65 * smoothstep(0.02, 0.12, sqrt(b) - sqrt(a)));
+    if (fine > 1.0) base *= (0.8 + 0.4 * h1(id + 1.3)) * vec3(1.0, 0.94 + 0.12 * h1(id + 4.0), 0.9 + 0.2 * h1(id + 9.0)) * mix(1.0, 0.6 + 0.4 * smoothstep(0.02, 0.12, sqrt(b) - sqrt(a)), clamp(1.4 - length(uEye - vW) / 70.0, 0.25, 1.0));
+    else base *= (0.62 + 0.85 * h1(id + 1.3)) * vec3(1.0, 0.92 + 0.16 * h1(id + 4.0), 0.85 + 0.25 * h1(id + 9.0)) * (0.35 + 0.65 * smoothstep(0.02, 0.12, sqrt(b) - sqrt(a)));
   } else if (mat == 23.0) { // large worn paving slabs
     vec2 q = wp / vec2(1.2, 0.9); q.x += 0.5 * mod(floor(q.y), 2.0); vec2 f = fract(q); float e = min(min(f.x, 1.0 - f.x) * 1.2, min(f.y, 1.0 - f.y) * 0.9); base *= (0.86 + 0.22 * h1(floor(q))) * (0.62 + 0.38 * smoothstep(0.004, 0.03, e)) * (0.82 + 0.3 * fbm(wp * 0.9));
   }
@@ -121,6 +123,10 @@ void main() {
   vec3 c0 = alb * light; float ndv = max(dot(n, v0), 0.0); vec3 hv = normalize(uSun + v0); float nh = max(dot(n, hv), 0.0);
   if (mat == 1.0) { vec3 r = reflect(-v0, n); float fr = 0.05 + 0.95 * pow(1.0 - ndv, 5.0); vec3 e = r.z > 0.02 ? skyCol(r) + vec3(0.5) * smoothstep(0.55, 0.8, fbm(r.xy / (r.z + 0.2) + 2.0)) : vec3(0.22, 0.21, 0.17); c0 = alb * light * 0.35 + e * (fr + 0.07); if (r.z > 0.02) c0 += vec3(3.0, 2.7, 2.2) * pow(max(dot(r, uSun), 0.0), 400.0) * s0; }
   if (mat == 17.0) { vec3 r = reflect(-v0, n); float fr = 0.045 + 0.955 * pow(1.0 - ndv, 5.0); vec3 e = r.z > 0.0 ? skyCol(r) * 1.1 : mix(vec3(0.20, 0.19, 0.16), skyCol(vec3(1.0, 0.0, 0.05)), smoothstep(-0.25, 0.0, r.z)); c0 = c0 * (1.0 - fr) + e * fr + vec3(3.4, 3.0, 2.5) * pow(max(dot(r, uSun), 0.0), 500.0) * s0; }
+  if (mat == 27.0) { // shallow pool: green water, soft ripples, the sky mirrored at a low angle
+    float k = clamp(1.0 - d0 / 60.0, 0.12, 1.0), e = 0.05; vec2 q = wp * vec2(1.7, 2.3); float a = fbm(q), bx = fbm(q + vec2(e, 0.0)), by = fbm(q + vec2(0.0, e)); vec3 w = normalize(vec3((a - bx) * 0.9 * k, (a - by) * 0.9 * k, 1.0));
+    vec3 r = reflect(-v0, w); r.z = abs(r.z); float fr = 0.03 + 0.62 * pow(1.0 - max(dot(w, v0), 0.0), 4.0);
+    c0 = alb * (0.86 + 0.28 * fbm(wp * 0.35)) * light * 0.8 * (1.0 - fr) + skyCol(r) * vec3(0.86, 0.95, 0.86) * fr + vec3(3.0, 2.7, 2.2) * pow(max(dot(r, uSun), 0.0), 300.0) * s0; }
   if (gloss > 0.0) c0 += vec3(0.25) * pow(nh, 40.0) * s0;
   c0 = mix(c0, vec3(0.50, 0.64, 0.84), clamp((d0 - uFogFar * 0.0667) / uFogFar, 0.0, 0.6));
   c0 *= 0.62; c0 = (c0 * (2.51 * c0 + 0.03)) / (c0 * (2.43 * c0 + 0.59) + 0.14);

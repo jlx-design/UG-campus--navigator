@@ -4,7 +4,8 @@
 import { Mesh, P2, RGB, area2 } from './mesh';
 import { buildSimple, prepareRings, setSignPainter, STYLES, Kind } from './building';
 import { buildLegon } from './legon';
-import { garden, getBytes, LANDMARKS, placeModel, SHEET_URL, Site, swapIn } from './models';
+import { inSquare, squareTrees } from './square';
+import { at, garden, getBytes, LANDMARKS, placeModel, SHEET_URL, Site, swapIn } from './models';
 import { buildHero, setHeroSigns, Hero } from './heroes';
 import { ArchRenderer, Scene, sunMatrix } from './render';
 import { mapRenderer } from './real';
@@ -139,7 +140,7 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
 
   function detailMesh(b: B): Mesh {
     const m = new Mesh();
-    if (b.site) { garden(m, b.site.l, b.site.pose); const g = m.data, a = placeModel(b.site.l, b.site.data, b.site.pose), all = new Float32Array(a.length + g.length); all.set(a); all.set(g, a.length); (m as any).data = all; return m; }
+    if (b.site) { garden(m, b.site.l, b.site.pose, b.site.fit); const g = m.data, a = placeModel(b.site.l, b.site.data, b.site.pose), all = new Float32Array(a.length + g.length); all.set(a); all.set(g, a.length); (m as any).data = all; return m; }
     const named = b.place && b.name ? b.name : undefined;
     if (b.hero && !b.holes.length) buildHero(m, { ring: b.outer, hero: b.hero, levels: b.levels, seed: b.seed, name: named });
     else buildLegon(m, b.outer, b.holes, { kind: b.kind, levels: b.levels, seed: b.seed, name: named, area: b.area, front: b.front, sign: signs ? signs.get : null });
@@ -156,7 +157,10 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
   function buildTrees(list: B[]) {
     const c = centre(), shift = (r: P2[]): P2[] => r.map(p => [p[0] - c[0], p[1] - c[1]]);
     const w = { roads: readRoads(700).map(r => ({ ...r, pts: shift(r.pts) })), areas: readAreas().map(a => ({ ...a, ring: shift(a.ring) })), buildings: list.filter(b => Math.hypot(b.cx - c[0], b.cy - c[1]) < 720).map(b => ({ ...b, outer: shift(b.outer), holes: [], cx: b.cx - c[0], cy: b.cy - c[1] })) };
-    scatter!.clear(); scatter!.spots = plant(w, groundMap(w, inRing), k => (k === 'primary' || k === 'secondary' ? 4.5 : k === 'tertiary' ? 4 : k === 'minor' ? 3.2 : 2.2), c[0], c[1], 520).map(s => ({ ...s, x: s.x + c[0], y: s.y + c[1] }));
+    const taken = groundMap(w, inRing); scatter!.clear(); scatter!.spots = plant(w, taken, k => (k === 'primary' || k === 'secondary' ? 4.5 : k === 'tertiary' ? 4 : k === 'minor' ? 3.2 : 2.2), c[0], c[1], 520).map(s => ({ ...s, x: s.x + c[0], y: s.y + c[1] }));
+    for (const b of list) if (b.site) { const { l, pose, fit } = b.site, o = at(pose, l.door, 0); // keep entrances clear; the library has its own trees
+      scatter!.spots = scatter!.spots.filter(s => { if (fit) return !inSquare(pose, fit, s.x, s.y); const x = s.x - o[0], y = s.y - o[1], f = x * pose.n[0] + y * pose.n[1]; return /car|lamp|croton|hedge/.test(s.k) || f < 0 || f > l.stand + 6 || Math.abs(x * pose.n[1] - y * pose.n[0]) > 16; });
+      if (fit) scatter!.spots.push(...squareTrees(pose, fit).filter(s => inSquare(pose, fit, s.x, s.y) || taken(s.x - c[0], s.y - c[1]) < 3)); }
     scatter!.update(c[0], c[1], 0, reach());
   }
 
@@ -171,7 +175,7 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
       if (key === lastKey) return; lastKey = key;
       const next = new Map<string, B>();
       fetchModels(); for (const b of list) classify(b);
-      if (models.size) list = swapIn(list, readRoads(FAR_R), localPlaces().filter(p => Math.hypot(p.x - c[0], p.y - c[1]) < FAR_R), models, toLocal);
+      if (models.size) list = swapIn(list, readRoads(FAR_R), localPlaces().filter(p => Math.hypot(p.x - c[0], p.y - c[1]) < FAR_R), models, toLocal, readAreas().filter(a => a.kind === 'water').map(a => a.ring));
       for (const b of list) { const old = buildings.get(b.key); if (old && old.name === b.name && old.kind === b.kind) { b.detail = old.detail; old.detail = null; } next.set(b.key, b); }
       for (const b of buildings.values()) free(b.detail);
       buildings = next;

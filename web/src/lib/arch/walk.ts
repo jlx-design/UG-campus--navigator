@@ -8,7 +8,8 @@ import { COL, polygon, topiary, shrub, palm, gardenBed, croton, hedge, stoneWall
 import { isBlock, longest } from './legon';
 import { groundMap, plant, Scatter } from './scatter';
 import type { World, WorldBuilding } from './layer';
-import { LANDMARKS, SHEET_URL, at, garden, getBytes, landmarkFor, placeModel, swapIn } from './models';
+import { Fit, inSquare, pushOut, squareTrees } from './square';
+import { LANDMARKS, SHEET_URL, at, garden, getBytes, landmarkFor, placeModel, swapIn, Pose } from './models';
 
 export interface WalkOptions {
   load: (to?: { lat: number; lng: number }) => Promise<World>;
@@ -111,12 +112,15 @@ export function startWalk(opts: WalkOptions) {
     if (m.data.length) statics.push(R.upload(m.data));
     drawAreas(w);
     const ground = groundMap(w, inRing), blocked = (x: number, y: number) => ground(x, y) > 1;
-    paved = w.buildings.filter(b => b.site).map(b => { const { l, pose } = b.site!, [s0, s1] = l.id === 'balme' ? [-40, 40] : l.id === 'greathall' ? [-20, 33] : [-5, 82], d = l.id === 'balme' ? 16 : l.id === 'greathall' ? 30.5 : 22.5; return [at(pose, s0, 0), at(pose, s1, 0), at(pose, s1, d), at(pose, s0, d)]; });
+    const lib = w.buildings.find(b => b.site?.fit)?.site; square = lib ? { pose: lib.pose, fit: lib.fit! } : null;
+    paved = w.buildings.filter(b => b.site).map(b => { const { l, pose } = b.site!, [s0, s1] = l.id === 'balme' ? [-40, 40] : l.id === 'greathall' ? [-20, 33] : [-5, 82], d = l.id === 'balme' ? 9 : l.id === 'greathall' ? 30.5 : 22.5; return [at(pose, s0, 0), at(pose, s1, 0), at(pose, s1, d), at(pose, s0, d)]; });
     scatter.clear(); scatter.spots = plant(w, ground, wide).filter(s => /car|lamp|croton|hedge/.test(s.k) || !w.buildings.some(b => { // keep the view of an entrance clear
       if (!b.name || Math.hypot(b.cx - s.x, b.cy - s.y) > b.r + 60) return false; let o: P2, n: P2, d = 24, half = 7; if (b.site) { const { l, pose } = b.site; o = at(pose, l.door, 0); n = pose.n; d = l.stand + 6; half = 16; } else { const e = b.front ?? longest(b.outer), p = b.outer[e], q = b.outer[(e + 1) % b.outer.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; n = [(q[1] - p[1]) / L, -(q[0] - p[0]) / L]; o = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; }
-      const x = s.x - o[0], y = s.y - o[1], f = x * n[0] + y * n[1]; return f > 0 && f < d && Math.abs(x * n[1] - y * n[0]) < half; })); scatter.open = (x, y) => { if (ground(x, y) > 3) return false; for (const r of w.roads) for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i]; if (segDist(x, y, a, b).d < (r.cls === 'path' ? 1.5 : r.aisle ? 7.6 : wide(r.cls) + 3)) return false; } return !paved.some(p => inRing(x, y, p)); }; Mesh.leafy = true;
+      const x = s.x - o[0], y = s.y - o[1], f = x * n[0] + y * n[1]; return f > 0 && f < d && Math.abs(x * n[1] - y * n[0]) < half; })); 
+    if (square) { const q = square; scatter.spots = [...scatter.spots.filter(s => !inSquare(q.pose, q.fit, s.x, s.y)), ...squareTrees(q.pose, q.fit).filter(s => ground(s.x, s.y) < 3 || inSquare(q.pose, q.fit, s.x, s.y))]; }
+    scatter.open = (x, y) => { if (ground(x, y) > 3 || (square && inSquare(square.pose, square.fit, x, y))) return false; for (const r of w.roads) for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i]; if (segDist(x, y, a, b).d < (r.cls === 'path' ? 1.5 : r.aisle ? 7.6 : wide(r.cls) + 3)) return false; } return !paved.some(p => inRing(x, y, p)); }; Mesh.leafy = true;
     const pond = w.toLocal(-0.1870479, 5.6510737); // listed as Balme Library Fountain; its size is judged from a photo
-    if (Math.hypot(pond[0], pond[1]) < 600 && !blocked(pond[0], pond[1])) { const t = new Mesh(); lilyPond(t, pond[0], pond[1], 15, 10); const sc = R.upload(t.data); sc.cx = pond[0]; sc.cy = pond[1]; sc.r = 20; statics.push(sc); }
+    if (!square && Math.hypot(pond[0], pond[1]) < 600 && !blocked(pond[0], pond[1])) { const t = new Mesh(); lilyPond(t, pond[0], pond[1], 15, 10); const sc = R.upload(t.data); sc.cx = pond[0]; sc.cy = pond[1]; sc.r = 20; statics.push(sc); }
     Mesh.leafy = false;
   }
 
@@ -136,6 +140,7 @@ export function startWalk(opts: WalkOptions) {
     if (m.data.length) statics.push(R.upload(m.data));
   }
 
+  let square: { pose: Pose; fit: Fit } | null = null; // the library's square
   let paved: P2[][] = []; // forecourts, where no grass grows
   function frontage(m: Mesh, b: WorldBuilding, w: World) {
     const ring = b.outer, e = b.front ?? longest(ring), a = ring[e], q = ring[(e + 1) % ring.length], L = Math.hypot(q[0] - a[0], q[1] - a[1]); if (L < 11 || b.area < 110) return;
@@ -179,7 +184,7 @@ export function startWalk(opts: WalkOptions) {
       const site = it.b.site;
       if (d < (site ? 560 : 120) && verts < 800000 && performance.now() - t0 < budgetMs) {
         let data: Float32Array | number[]; Mesh.leafy = true;
-        if (site) { const g = new Mesh(); garden(g, site.l, site.pose); const a = placeModel(site.l, site.data, site.pose); data = new Float32Array(a.length + g.data.length); data.set(a); data.set(g.data, a.length); }
+        if (site) { const g = new Mesh(); garden(g, site.l, site.pose, site.fit); const a = placeModel(site.l, site.data, site.pose); data = new Float32Array(a.length + g.data.length); data.set(a); data.set(g.data, a.length); }
         else { const m = world.detail(it.b); frontage(m, it.b, world); data = m.data; }
         Mesh.leafy = false; if (data.length) { it.near = R.upload(data); verts += it.near.count; built = true; }
       }
@@ -208,7 +213,7 @@ export function startWalk(opts: WalkOptions) {
       const w = await opts.load(to || undefined); if (stopped) return;
       const want = [...new Set(LANDMARKS.filter(l => w.places.some(p => l.name.test(p.name))).map(l => l.url))].filter(u => !models.has(u));
       await Promise.all(want.map(u => getBytes(u).then(b => models.set(u, b)).catch(e => console.warn('walk mode: model', e)))); if (stopped) return;
-      clearWorld(); w.buildings = swapIn(w.buildings, w.roads, w.places, models, w.toLocal); world = w; items = w.buildings.map(b => ({ b }));
+      clearWorld(); w.buildings = swapIn(w.buildings, w.roads, w.places, models, w.toLocal, w.areas.filter(a => a.kind === 'water').map(a => a.ring)); world = w; items = w.buildings.map(b => ({ b }));
       buildGround(w); const t: P2 = to ? w.toLocal(to.lng, to.lat) : [0, 0]; spawn(w, t[0], t[1]); setDestination(dest); SUN = SUN0;
       // Arriving at a modelled building: stand before its entrance, with the sun on the front.
       const l = to && landmarkFor(to.name), site = l && w.buildings.find(b => b.site?.l === l)?.site;
@@ -258,7 +263,7 @@ export function startWalk(opts: WalkOptions) {
     let ix = mx + kx, iy = my + ky; const mag = Math.min(1, Math.hypot(ix, iy)); moving = mag > 0.08;
     if (moving) {
       const a = yaw + Math.atan2(ix, iy), v = (run || keys.has('shift') ? 9 : 3.2) * mag, step = v * dt, n = Math.ceil(step / 0.3);
-      for (let i = 0; i < n; i++) { let x = px + (Math.sin(a) * step) / n, y = py + (Math.cos(a) * step) / n; [x, y] = collide(x, y, world.buildings); if (Math.hypot(x, y) < 700) { px = x; py = y; } }
+      for (let i = 0; i < n; i++) { let x = px + (Math.sin(a) * step) / n, y = py + (Math.cos(a) * step) / n; [x, y] = collide(x, y, world.buildings); if (square) [x, y] = pushOut(square.pose, square.fit, x, y); if (Math.hypot(x, y) < 700) { px = x; py = y; } }
       let d = a - face; d = Math.atan2(Math.sin(d), Math.cos(d)); face += d * Math.min(1, dt * 10); phase += step * 4.2;
     }
     if (t - lodAt > 350) { lodAt = t; updateDetail(25); }
