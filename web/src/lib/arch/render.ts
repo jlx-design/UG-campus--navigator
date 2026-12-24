@@ -79,6 +79,8 @@ void main() {
     float s = abs(n.x) > abs(n.y) ? vW.y : vW.x; float w = fract(s / 2.9 / max(abs(n.x), abs(n.y))); base = mix(base, vec3(0.94, 0.92, 0.88), step(0.42, w));
   } else if (mat == 11.0) { gloss = 0.25; }
 #ifdef REAL
+  if (mat == 13.0) { // over the flat basemap: shadows and a little unevenness, fading at the edges
+    float edge = 1.0 - smoothstep(0.3, 0.5, distance(vUV, vec2(0.5))); float a = (1.0 - shadowAt(1.0)) * 0.5 + 0.16 * smoothstep(0.35, 0.75, fbm(wp * 0.11)) + 0.10 * vn(wp * 0.9); gl_FragColor = vec4(vec3(0.03, 0.05, 0.02) * a * edge, a * edge); return; }
   float dn = distance(uEye, vW), close = clamp(1.0 - dn / 22.0, 0.0, 1.0);
   if (mat == 5.0) base *= 1.0 + close * (0.75 * (vn(wp * 26.0 + vn(wp * 9.0) * 3.0) - 0.5) + 0.5 * (vn(wp * 71.0) - 0.5));
   if (mat == 6.0) base = vCol.rgb * (0.9 + 0.14 * fbm(wp * 0.5) + close * 0.34 * (vn(wp * 85.0) - 0.5) + close * 0.16 * (vn(wp * 210.0) - 0.5));
@@ -90,6 +92,16 @@ void main() {
     vec2 q = wp / vec2(1.2, 0.9); q.x += 0.5 * mod(floor(q.y), 2.0); vec2 f = fract(q); float e = min(min(f.x, 1.0 - f.x) * 1.2, min(f.y, 1.0 - f.y) * 0.9); base *= (0.86 + 0.22 * h1(floor(q))) * (0.62 + 0.38 * smoothstep(0.004, 0.03, e)) * (0.82 + 0.3 * fbm(wp * 0.9));
   }
   if (mat == 2.0 || mat == 21.0) base *= 1.0 + close * 0.05 * (vn((vW.xy + vW.yx + vW.zz) * 60.0) - 0.5);
+  { // relief: tile rolls, louvre slats, plaster grain and tree bark catch the light
+    float near = clamp(1.0 - dn / 90.0, 0.0, 1.0); vec2 side = abs(n.x) > abs(n.y) ? vec2(0.0, 1.0) : vec2(1.0, 0.0); vec3 T = normalize(cross(vec3(0.0, 0.0, 1.0), n) + 1e-4), B = cross(n, T); float s = dot(vW, T);
+    if (mat == 3.0) { vec3 up = normalize(vec3(0.0, 0.0, 1.0) - n * n.z + 1e-4), al = normalize(cross(up, n)); float u = dot(vW, al) * 4.6, v = dot(vW, up) * 2.9, id = h1(floor(vec2(u, v)) + 0.5); float f = fract(u) - 0.5, g = fract(v);
+      float sharp = clamp(1.5 - dn / 150.0, 0.0, 1.0); id = mix(0.45, id, sharp); f *= sharp; g = mix(0.5, g, sharp);
+      base = vCol.rgb * (0.74 + 0.42 * id) * mix(vec3(1.0), vec3(0.82, 0.86, 0.84), 0.6 * smoothstep(0.5, 0.75, fbm(vW.xy * 0.5))) * (0.62 + 0.38 * smoothstep(0.0, 0.16, g)) * (1.0 - 0.42 * smoothstep(0.36, 0.5, abs(f))); n = normalize(n + al * f * 1.5 * near + up * (0.18 - 0.36 * g) * near); }
+    else if (mat == 24.0) { float g = fract(vW.z * 9.0); n = normalize(n + vec3(0.0, 0.0, 0.75 - 1.1 * g) * near); }
+    else if (mat == 2.0 || mat == 21.0) { float e = 0.012, a = vn(vec2(s, vW.z) * 34.0), b = vn(vec2(s + e, vW.z) * 34.0), c = vn(vec2(s, vW.z + e) * 34.0); n = normalize(n - (T * (b - a) + vec3(0.0, 0.0, 1.0) * (c - a)) * 0.32 * close);
+      if (abs(n.z) < 0.6) { float low = smoothstep(1.1, 0.0, vW.z + 0.5 * vn(vec2(s * 1.7, 2.0))); base = mix(base, vec3(0.62, 0.47, 0.36), 0.34 * low); float run = smoothstep(0.62, 0.95, vn(vec2(s * 2.6, vW.z * 0.12))) * smoothstep(0.35, 0.7, vn(vec2(s * 9.0, vW.z * 0.35))); base *= 1.0 - 0.13 * run; base *= 0.95 + 0.08 * fbm(vec2(s, vW.z) * 0.7); } }
+  }
+  if (mat == 26.0) base *= 0.85 + 0.3 * vn(wp * 1.3);
   if (mat == 16.0) { // a spray of leaves on a card
     if (distance(uEye, vW) < 4.0) discard;
     vec2 q = vUV * 2.0; vec2 c = floor(q); vec2 f = fract(q) - 0.5; float a = h1(c + 3.0) * 6.283; f = mat2(cos(a), sin(a), -sin(a), cos(a)) * (f + (vec2(h1(c + 9.0), h1(c + 5.0)) - 0.5) * 0.18);
@@ -102,16 +114,17 @@ void main() {
   float d0 = length(uEye - vW); vec3 v0 = (uEye - vW) / d0; if (mat != 16.0 && mat != 7.0 && dot(n, v0) < 0.0) n = -n;
   if (mat == 15.0) base = texture2D(uPhoto, vUV).rgb;
   vec3 alb = pow(max(base, 0.0), vec3(2.2));
-  if (mat == 0.0 || mat == 2.0 || mat == 11.0 || mat == 10.0) alb *= 0.70; else if (mat == 3.0) alb = mix(alb, vec3(dot(alb, vec3(0.333))), 0.24) * vec3(0.88, 0.92, 0.90); else if (mat == 5.0) { alb = mix(alb, vec3(dot(alb, vec3(0.333))), 0.08) * vec3(0.47, 0.46, 0.38); float dry = fbm(wp * 0.045 + 3.0) + 0.35 * fbm(wp * 0.6); alb = mix(alb, vec3(0.30, 0.25, 0.10) * (0.7 + 0.5 * vn(wp * 4.0)), 0.42 * smoothstep(0.58, 1.0, dry)); alb = mix(alb, vec3(0.27, 0.15, 0.08) * (0.7 + 0.5 * vn(wp * 3.0)), 0.85 * smoothstep(0.98, 1.12, dry + 0.12 * vn(wp * 1.7))); } else if (mat == 6.0) alb *= 1.15; else if (mat == 4.0 || mat == 14.0 || mat == 12.0 || mat == 23.0) alb *= 0.62; else if (mat == 16.0 || mat == 7.0) alb *= 0.62;
-  float nl = dot(n, uSun); float leaf = (mat == 16.0 || mat == 7.0) ? 1.0 : 0.0; if (leaf > 0.5) nl = nl * 0.62 + 0.38;
+  if (mat == 0.0 || mat == 2.0 || mat == 11.0 || mat == 10.0) alb *= 0.70; else if (mat == 3.0) alb = mix(alb, vec3(dot(alb, vec3(0.333))), 0.24) * vec3(0.88, 0.92, 0.90); else if (mat == 26.0) alb *= vec3(0.62, 0.60, 0.5); else if (mat == 17.0) alb *= 0.9; else if (mat == 5.0) { alb = mix(alb, vec3(dot(alb, vec3(0.333))), 0.08) * vec3(0.47, 0.46, 0.38); float dry = fbm(wp * 0.045 + 3.0) + 0.35 * fbm(wp * 0.6); alb = mix(alb, vec3(0.30, 0.25, 0.10) * (0.7 + 0.5 * vn(wp * 4.0)), 0.42 * smoothstep(0.58, 1.0, dry)); alb = mix(alb, vec3(0.27, 0.15, 0.08) * (0.7 + 0.5 * vn(wp * 3.0)), 0.85 * smoothstep(0.98, 1.12, dry + 0.12 * vn(wp * 1.7))); } else if (mat == 6.0) alb *= 1.15; else if (mat == 4.0 || mat == 14.0 || mat == 12.0 || mat == 23.0) alb *= 0.62; else if (mat == 16.0 || mat == 7.0) alb *= 0.62;
+  float nl = dot(n, uSun); float leaf = (mat == 16.0 || mat == 7.0 || mat == 26.0) ? 1.0 : 0.0; if (leaf > 0.5) nl = nl * 0.62 + 0.38;
   float s0 = nl > 0.0 ? shadowAt(max(nl, 0.0)) : 0.0; if (leaf > 0.5) s0 = 0.25 + 0.75 * s0;
   vec3 light = vec3(1.0, 0.92, 0.80) * 2.5 * max(nl, 0.0) * s0 + mix(vec3(0.44, 0.40, 0.32), vec3(0.40, 0.52, 0.70), 0.5 + 0.5 * n.z) * 1.08;
   vec3 c0 = alb * light; float ndv = max(dot(n, v0), 0.0); vec3 hv = normalize(uSun + v0); float nh = max(dot(n, hv), 0.0);
   if (mat == 1.0) { vec3 r = reflect(-v0, n); float fr = 0.05 + 0.95 * pow(1.0 - ndv, 5.0); vec3 e = r.z > 0.02 ? skyCol(r) + vec3(0.5) * smoothstep(0.55, 0.8, fbm(r.xy / (r.z + 0.2) + 2.0)) : vec3(0.22, 0.21, 0.17); c0 = alb * light * 0.35 + e * (fr + 0.07); if (r.z > 0.02) c0 += vec3(3.0, 2.7, 2.2) * pow(max(dot(r, uSun), 0.0), 400.0) * s0; }
+  if (mat == 17.0) { vec3 r = reflect(-v0, n); float fr = 0.045 + 0.955 * pow(1.0 - ndv, 5.0); vec3 e = r.z > 0.0 ? skyCol(r) * 1.1 : mix(vec3(0.20, 0.19, 0.16), skyCol(vec3(1.0, 0.0, 0.05)), smoothstep(-0.25, 0.0, r.z)); c0 = c0 * (1.0 - fr) + e * fr + vec3(3.4, 3.0, 2.5) * pow(max(dot(r, uSun), 0.0), 500.0) * s0; }
   if (gloss > 0.0) c0 += vec3(0.25) * pow(nh, 40.0) * s0;
   c0 = mix(c0, vec3(0.50, 0.64, 0.84), clamp((d0 - uFogFar * 0.0667) / uFogFar, 0.0, 0.6));
   c0 *= 0.62; c0 = (c0 * (2.51 * c0 + 0.03)) / (c0 * (2.43 * c0 + 0.59) + 0.14);
-  gl_FragColor = vec4(pow(clamp(c0, 0.0, 1.0), vec3(0.4545)), 1.0); return;
+  gl_FragColor = vec4(mix(pow(clamp(c0, 0.0, 1.0), vec3(0.4545)), vec3(0.22, 0.45, 1.0), uHi * 0.38) * uDim, 1.0); return;
 #endif
   if (mat == 15.0) { gl_FragColor = vec4(min(texture2D(uPhoto, vUV).rgb * 1.06 + 0.01, 1.0), 1.0); return; } // the picture already carries its own light
   if (mat == 13.0) { float a = (1.0 - shadowAt(1.0)) * 0.3; gl_FragColor = vec4(0.0, 0.0, 0.0, a); return; } // ground shadow only
@@ -144,16 +157,16 @@ export function compile(gl: WebGLRenderingContext, vs: string, fs: string) {
   return p;
 }
 
-export interface Scene { buf: WebGLBuffer; count: number; hi?: boolean; cx?: number; cy?: number; r?: number; /** Per-copy placement (x, y, scale, turn) and how many copies. */ inst?: WebGLBuffer; copies?: number }
+export interface Scene { buf: WebGLBuffer; count: number; hi?: boolean; cx?: number; cy?: number; r?: number; /** Per-copy placement (x, y, scale, turn) and how many copies. */ inst?: WebGLBuffer; copies?: number; /** Too small to cast shadows. */ flat?: boolean }
 const STRIDE = 48;
 
 export class ArchRenderer {
   gl: WebGLRenderingContext; main: WebGLProgram; shadow: WebGLProgram; fbo: WebGLFramebuffer | null = null; shadowTex: WebGLTexture | null = null; signTex: WebGLTexture; photoTex: WebGLTexture; size = 2048;
-  loc: Record<string, any> = {};
+  loc: Record<string, any> = {}; bias = 0.00022;
   constructor(gl: WebGLRenderingContext, fs = FS, vs = VS, svs = SVS) {
     this.gl = gl; this.main = compile(gl, vs, fs); this.shadow = compile(gl, svs, SFS); this.loc.aInst = gl.getAttribLocation(this.main, 'aInst'); this.loc.sInst = gl.getAttribLocation(this.shadow, 'aInst');
     for (const n of ['aPos', 'aNor', 'aCol', 'aUV']) this.loc[n] = gl.getAttribLocation(this.main, n);
-    for (const n of ['uMatrix', 'uLight', 'uSun', 'uEye', 'uShadow', 'uSigns', 'uPhoto', 'uShadowOn', 'uFog', 'uFogFar', 'uHi', 'uDim']) this.loc[n] = gl.getUniformLocation(this.main, n);
+    for (const n of ['uMatrix', 'uLight', 'uSun', 'uEye', 'uShadow', 'uSigns', 'uPhoto', 'uShadowOn', 'uFog', 'uFogFar', 'uHi', 'uDim', 'uBias']) this.loc[n] = gl.getUniformLocation(this.main, n);
     this.loc.sPos = gl.getAttribLocation(this.shadow, 'aPos'); this.loc.sLight = gl.getUniformLocation(this.shadow, 'uLight');
     this.signTex = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, this.signTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
@@ -197,14 +210,14 @@ export class ArchRenderer {
     const gl = this.gl; if (!this.fbo) return false;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.viewport(0, 0, this.size, this.size); gl.clearColor(1, 1, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST); gl.useProgram(this.shadow); gl.uniformMatrix4fv(this.loc.sLight, false, light);
-    for (const s of scenes) { gl.bindBuffer(gl.ARRAY_BUFFER, s.buf); gl.enableVertexAttribArray(this.loc.sPos); gl.vertexAttribPointer(this.loc.sPos, 3, gl.FLOAT, false, STRIDE, 0); this.put(s, this.loc.sInst); }
+    for (const s of scenes) { if (s.flat) continue; gl.bindBuffer(gl.ARRAY_BUFFER, s.buf); gl.enableVertexAttribArray(this.loc.sPos); gl.vertexAttribPointer(this.loc.sPos, 3, gl.FLOAT, false, STRIDE, 0); this.put(s, this.loc.sInst); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, restoreFbo); gl.viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
     return true;
   }
   draw(scenes: Scene[], matrix: number[] | Float32Array, light: number[], sun: number[], eye: number[], fog: number[], fogFar: number, shadows: boolean, dim = 1) {
     const gl = this.gl, L = this.loc; gl.useProgram(this.main);
     gl.uniformMatrix4fv(L.uMatrix, false, matrix); gl.uniformMatrix4fv(L.uLight, false, light);
-    gl.uniform3fv(L.uSun, sun); gl.uniform3fv(L.uEye, eye); gl.uniform3fv(L.uFog, fog); gl.uniform1f(L.uFogFar, fogFar); gl.uniform1f(L.uShadowOn, shadows && this.fbo ? 1 : 0); gl.uniform1f(L.uDim, dim);
+    gl.uniform3fv(L.uSun, sun); gl.uniform3fv(L.uEye, eye); gl.uniform3fv(L.uFog, fog); gl.uniform1f(L.uFogFar, fogFar); gl.uniform1f(L.uShadowOn, shadows && this.fbo ? 1 : 0); gl.uniform1f(L.uDim, dim); if (L.uBias) gl.uniform1f(L.uBias, this.bias);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.shadowTex); gl.uniform1i(L.uShadow, 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.signTex); gl.uniform1i(L.uSigns, 1); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.photoTex); gl.uniform1i(L.uPhoto, 2); gl.activeTexture(gl.TEXTURE0);
     for (const s of scenes) {

@@ -7,7 +7,7 @@ export class Mesh {
   data: number[] = []; // x y z  nx ny nz  r g b  mat  u v
   get vertexCount() { return this.data.length / 12; }
   uv: [number, number] = [0, 0];
-  private v(p: V3, n: V3, c: RGB, s: number) { this.data.push(p[0], p[1], p[2], n[0], n[1], n[2], c[0], c[1], c[2], s, this.uv[0], this.uv[1]); }
+  v(p: V3, n: V3, c: RGB, s: number) { this.data.push(p[0], p[1], p[2], n[0], n[1], n[2], c[0], c[1], c[2], s, this.uv[0], this.uv[1]); }
   /** Textured quad (sign): uv rectangle u0,v0 → u1,v1 of the atlas. */
   quadUV(a: V3, b: V3, c: V3, d: V3, col: RGB, mat: number, uv: [number, number, number, number]) {
     const n = norm(cross(sub(b, a), sub(d, a)));

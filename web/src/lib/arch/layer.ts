@@ -7,6 +7,8 @@ import { buildLegon } from './legon';
 import { garden, getBytes, LANDMARKS, placeModel, SHEET_URL, Site, swapIn } from './models';
 import { buildHero, setHeroSigns, Hero } from './heroes';
 import { ArchRenderer, Scene, sunMatrix } from './render';
+import { mapRenderer } from './real';
+import { groundMap, plant, Scatter } from './scatter';
 import { SignAtlas } from './signs';
 import { COL } from './environment';
 
@@ -19,7 +21,7 @@ export interface World {
   toLocal: (lng: number, lat: number) => P2; detail: (b: B) => Mesh; signs: () => HTMLCanvasElement;
 }
 
-const LAYER = 'ug-arch', MIN_ZOOM = 15.5, DETAIL_R = 230, FAR_R = 1100, TREE_R = 380, VERT_BUDGET = 900000;
+const LAYER = 'ug-arch', MIN_ZOOM = 15.5, DETAIL_R = 230, FAR_R = 1100, TREE_R = 400, VERT_BUDGET = 900000;
 const FLOOR = 3.3, FOV = 36.87 * Math.PI / 180;
 const SUN = (() => { const v = [0.55, -0.62, 0.72], l = Math.hypot(v[0], v[1], v[2]); return v.map(a => a / l); })();
 const HALL_STYLE = STYLES.hall;
@@ -38,9 +40,9 @@ function kindFor(category: string | undefined): Kind {
 }
 
 export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
-  let R: ArchRenderer | null = null, gl: any = null, signs: SignAtlas | null = null;
+  let R: ArchRenderer | null = null, scatter: Scatter | null = null, gl: any = null, signs: SignAtlas | null = null;
   let origin: any = null, unit = 1, places: ArchPlace[] = [], selected: string | null = null, dim = 1;
-  let buildings = new Map<string, B>(), far: Scene | null = null, trees: Scene | null = null, ground: Scene | null = null;
+  let buildings = new Map<string, B>(), far: Scene | null = null, ground: Scene | null = null;
   let light: number[] | null = null, shadowDirty = true, shadowAtXY: [number, number] = [0, 0];
   let timer: any = 0, queueTimer: any = 0, queue: B[] = [], active = false, signsDirty = false, lastKey = '', dead = false, paused = false;
   const restore: (() => void)[] = [];
@@ -57,7 +59,7 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
   };
 
   const free = (s: Scene | null | undefined) => { if (s && R) R.free(s); };
-  const clearAll = () => { for (const b of buildings.values()) free(b.detail); buildings = new Map(); free(far); free(trees); free(ground); far = trees = ground = null; queue = []; lastKey = ''; shadowDirty = true; };
+  const clearAll = () => { for (const b of buildings.values()) free(b.detail); buildings = new Map(); free(far); scatter?.clear(); free(ground); far = ground = null; queue = []; lastKey = ''; shadowDirty = true; };
 
   // ── Data from the map tiles ──
   function readBuildings(): B[] {
@@ -126,10 +128,10 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
   }
   /** Woods, sports pitches and water from the map. */
   function readAreas(): World['areas'] {
-    const out: World['areas'] = [], seen = new Set<string>();
+    const c = centre(), out: World['areas'] = [], seen = new Set<string>();
     for (const [layer, pick] of [['landcover', (p: any) => (p.class === 'wood' ? 'wood' : null)], ['landuse', (p: any) => (p.class === 'pitch' ? 'pitch' : null)], ['water', () => 'water']] as [string, (p: any) => any][])
       for (const f of map.querySourceFeatures('openmaptiles', { sourceLayer: layer }) || []) { const kind = pick(f.properties || {}); if (!kind) continue; const g = f.geometry;
-        for (const poly of g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []) { const ring: P2[] = poly[0].slice(0, -1).map((q: number[]) => toLocal(q[0], q[1])); if (ring.length < 3 || !ring.some(q => Math.hypot(q[0], q[1]) < 900)) continue;
+        for (const poly of g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []) { const ring: P2[] = poly[0].slice(0, -1).map((q: number[]) => toLocal(q[0], q[1])); if (ring.length < 3 || !ring.some(q => Math.hypot(q[0] - c[0], q[1] - c[1]) < 900)) continue;
           const k = `${kind}${Math.round(ring[0][0])},${Math.round(ring[0][1])},${ring.length}`; if (!seen.has(k)) { seen.add(k); out.push({ kind, ring: area2(ring) < 0 ? ring.reverse() : ring }); } } }
     return out;
   }
@@ -144,36 +146,18 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
     return m;
   }
 
-  // ── Decoration along the mapped roads ──
+  // ── Trees, palms, lamps and cars: placed from the mapped roads, woods and parking (decoration) ──
+  // Slow phones: fewer trees after a run of slow frames while the map moves, then none.
+  let ease = 0, slow = 0, lastFrame = 0; const reach = () => [TREE_R, 200, 0][ease];
+  function pace() {
+    const t = performance.now(), dt = t - lastFrame; lastFrame = t; if (dt > 400 || queue.length || !map.isMoving()) return;
+    slow = dt > 48 ? slow + 1 : Math.max(0, slow - 1); if (slow > 24 && ease < 2) { slow = 0; ease++; const c = centre(); scatter!.update(c[0], c[1], 0, reach()); shadowDirty = true; }
+  }
   function buildTrees(list: B[]) {
-    const c = centre(), m = new Mesh();
-    const segs: [P2, P2][] = [];
-    for (const f of map.querySourceFeatures('openmaptiles', { sourceLayer: 'transportation' })) {
-      if (!['primary', 'secondary', 'tertiary', 'minor', 'service'].includes(f.properties?.class)) continue;
-      const g = f.geometry; const lines = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
-      for (const l of lines) for (let i = 0; i < l.length - 1; i++) { const a = toLocal(l[i][0], l[i][1]), b = toLocal(l[i + 1][0], l[i + 1][1]);
-        if (Math.min(Math.hypot(a[0] - c[0], a[1] - c[1]), Math.hypot(b[0] - c[0], b[1] - c[1])) < TREE_R + 100) segs.push([a, b]); }
-    }
-    const roadDist = (x: number, y: number) => { let d = Infinity; for (const [a, b] of segs) { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1))); d = Math.min(d, Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t)); } return d; };
-    const taken = new Set<string>(); let count = 0, lamps = 0;
-    const clear = (x: number, y: number) => roadDist(x, y) > 6 && !list.some(b => Math.abs(x - b.cx) < b.r + 3 && Math.abs(y - b.cy) < b.r + 3 && (inB(x, y, b) || inB(x + 3, y, b) || inB(x - 3, y, b) || inB(x, y + 3, b) || inB(x, y - 3, b)));
-    for (const [a, b] of segs) {
-      const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1) continue; const u: P2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
-      for (let s = 6; s < L; s += 17) for (const side of [-1, 1]) {
-        const x = a[0] + u[0] * s - u[1] * side * 9, y = a[1] + u[1] * s + u[0] * side * 9, k = `${Math.round(x / 11)},${Math.round(y / 11)}`;
-        if (count >= 420 || taken.has(k) || Math.hypot(x - c[0], y - c[1]) > TREE_R || !clear(x, y)) continue;
-        taken.add(k); const h = hash(k);
-        if (h % 4 === 0) continue;
-        if (h % 11 === 1 && lamps < 80) { m.cylinder([x, y, 0], 0.09, 6.5, COL.lamp, 6, 11); m.box([x - 0.2, y - 0.2, 6.4], [1, 0, 0], [0, 1, 0], 0.9, 0.4, 0.18, COL.lamp, 11); lamps++; continue; }
-        const th = 5 + (h % 5), leaf = [COL.leafA, COL.leafB, COL.leafC][h % 3];
-        m.cylinder([x, y, 0], 0.2, th * 0.45, COL.trunk, 5);
-        m.blob([x, y, th * 0.66], th * 0.3, leaf, 7, h % 17, 1.1, 0.9, 1);
-        m.blob([x + th * 0.16, y - th * 0.1, th * 0.56], th * 0.2, leaf.map(v => v * 0.9) as RGB, 7, h % 23, 1, 0.9, 1);
-        m.blob([x - th * 0.14, y + th * 0.12, th * 0.6], th * 0.2, leaf.map(v => v * 1.08) as RGB, 7, h % 29, 1, 0.9, 1);
-        count++;
-      }
-    }
-    free(trees); trees = m.data.length ? R!.upload(m.data) : null;
+    const c = centre(), shift = (r: P2[]): P2[] => r.map(p => [p[0] - c[0], p[1] - c[1]]);
+    const w = { roads: readRoads(700).map(r => ({ ...r, pts: shift(r.pts) })), areas: readAreas().map(a => ({ ...a, ring: shift(a.ring) })), buildings: list.filter(b => Math.hypot(b.cx - c[0], b.cy - c[1]) < 720).map(b => ({ ...b, outer: shift(b.outer), holes: [], cx: b.cx - c[0], cy: b.cy - c[1] })) };
+    scatter!.clear(); scatter!.spots = plant(w, groundMap(w, inRing), k => (k === 'primary' || k === 'secondary' ? 4.5 : k === 'tertiary' ? 4 : k === 'minor' ? 3.2 : 2.2), c[0], c[1], 520).map(s => ({ ...s, x: s.x + c[0], y: s.y + c[1] }));
+    scatter!.update(c[0], c[1], 0, reach());
   }
 
   // ── Refresh when the view settles or tiles arrive ──
@@ -196,7 +180,7 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
       for (const x of near) if (x.d >= DETAIL_R * 1.4 && x.b.detail && !x.b.site) { free(x.b.detail); x.b.detail = null; }
       buildFar(); buildTrees(list);
       free(ground);
-      const g = new Mesh(); g.quad([c[0] - 160, c[1] - 160, 0.06], [c[0] + 160, c[1] - 160, 0.06], [c[0] + 160, c[1] + 160, 0.06], [c[0] - 160, c[1] + 160, 0.06], [0, 0, 0], 13);
+      const g = new Mesh(), h = 420; g.quadUV([c[0] - h, c[1] - h, 0.06], [c[0] + h, c[1] - h, 0.06], [c[0] + h, c[1] + h, 0.06], [c[0] - h, c[1] + h, 0.06], [0, 0, 0], 13, [0, 0, 1, 1]);
       ground = R.upload(g.data);
       shadowDirty = true; map.triggerRepaint(); pump();
     } catch (e) { fail(e); }
@@ -225,7 +209,7 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
   const onData = (e: any) => { if (e.sourceId === 'openmaptiles' && e.tile) { lastKey = ''; schedule(); } };
 
   function scenes(): Scene[] {
-    const out: Scene[] = []; if (far) out.push(far); if (trees) out.push(trees);
+    const out: Scene[] = []; if (far) out.push(far); if (scatter) out.push(...scatter.scenes);
     for (const b of buildings.values()) if (b.detail) { b.detail.hi = !!selected && b.place === selected; out.push(b.detail); }
     return out;
   }
@@ -233,14 +217,14 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
   const layer = {
     id: LAYER, type: 'custom', renderingMode: '3d',
     onAdd(_m: any, ctx: any) {
-      if (gl !== ctx || !R) { gl = ctx; signs = new SignAtlas(); setSignPainter(signs.get); setHeroSigns(signs.get); R = new ArchRenderer(ctx); signsDirty = true; }
+      if (gl !== ctx || !R) { gl = ctx; signs = new SignAtlas(); setSignPainter(signs.get); setHeroSigns(signs.get); R = mapRenderer(ctx); scatter = new Scatter(R); signsDirty = true; }
     },
     prerender(ctx: any) {
       if (!R || !active || map.getZoom() < MIN_ZOOM) return;
       const c = centre(); if (Math.hypot(c[0] - shadowAtXY[0], c[1] - shadowAtXY[1]) > 30) shadowDirty = true;
       if (!shadowDirty) return;
       const prevFbo = ctx.getParameter(ctx.FRAMEBUFFER_BINDING), vp = ctx.getParameter(ctx.VIEWPORT);
-      shadowAtXY = c; light = sunMatrix(SUN as any, c[0], c[1], 140);
+      shadowAtXY = c; light = sunMatrix(SUN as any, c[0], c[1], 210);
       ctx.bindVertexArray?.(null); ctx.disable(ctx.CULL_FACE); ctx.disable(ctx.BLEND); ctx.disable(ctx.STENCIL_TEST); ctx.disable(ctx.SCISSOR_TEST);
       ctx.depthMask(true); ctx.depthFunc(ctx.LESS); ctx.depthRange(0, 1); ctx.colorMask(true, true, true, true);
       R.shadowPass(scenes(), light!, prevFbo, vp); shadowDirty = false; disableAttribs(ctx);
@@ -254,7 +238,7 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
       // scene metres (x east, y north) → mercator units, then MapLibre's camera matrix
       const mm = matrix, s = unit, M = new Array(16);
       for (let i = 0; i < 4; i++) { M[i] = mm[i] * s; M[4 + i] = -mm[4 + i] * s; M[8 + i] = mm[8 + i] * s; M[12 + i] = mm[i] * origin.x + mm[4 + i] * origin.y + mm[12 + i]; }
-      const e = eye();
+      const e = eye(); pace();
       R.draw(scenes(), M, light, SUN, e, [0.8, 0.85, 0.9], 1e7, true, dim);
       if (ground) { ctx.enable(ctx.BLEND); ctx.blendFunc(ctx.ONE, ctx.ONE_MINUS_SRC_ALPHA); ctx.depthMask(false); R.draw([ground], M, light, SUN, e, [0, 0, 0], 1e7, true, 1); ctx.depthMask(true); }
       disableAttribs(ctx);

@@ -51,7 +51,7 @@ export function topiary(m: Mesh, x: number, y: number, h: number, seed: number) 
 
 export function palm(m: Mesh, x: number, y: number, h: number, seed: number) {
   const lean = 0.06; let px = x, py = y;
-  for (let i = 0; i < 6; i++) { const z = (i * h) / 6; m.cylinder([px, py, z], 0.22 - i * 0.015, h / 6 + 0.02, C('#8a7358'), 7); px += lean * Math.cos(seed); py += lean * Math.sin(seed); }
+  for (let i = 0; i < 6; i++) { const z = (i * h) / 6; m.cylinder([px, py, z], 0.21 - i * 0.008, h / 6 + 0.02, C('#93806a'), 9); px += lean * Math.cos(seed); py += lean * Math.sin(seed); }
   const top: V3 = [px, py, h];
   if (Mesh.leafy) { // feathered fronds: a curved stem with narrow leaflets hanging off both sides
     for (let i = 0; i < 15; i++) {
@@ -124,7 +124,7 @@ export function royalPalm(m: Mesh, x: number, y: number, h: number, seed: number
 
 /** Broad old shade tree: forked trunk under a wide, layered crown. */
 export function shadeTree(m: Mesh, x: number, y: number, h: number, seed: number) {
-  const bark = C('#6d5a48'), leaf = [C('#46702f'), C('#527c33'), C('#3c652c')][seed % 3], R = h * 0.52; m.cylinder([x, y, 0], 0.2 + h * 0.022, h * 0.34, bark, 8);
+  const bark = C('#8c7a66'), leaf = [C('#46702f'), C('#527c33'), C('#3c652c')][seed % 3], R = h * 0.52; m.cylinder([x, y, 0], 0.2 + h * 0.022, h * 0.34, bark, 8);
   for (let i = 0; i < 5; i++) { const a = seed + i * 1.257, d: P2 = [Math.cos(a), Math.sin(a)], r = R * (0.5 + 0.12 * (i % 3)), z = h * (0.66 + 0.07 * (i % 2)), w = 0.1 + h * 0.006, s: P2 = [-d[1] * w, d[0] * w];
     const b0: V3 = [x, y, h * 0.3], b1: V3 = [x + d[0] * r, y + d[1] * r, z]; m.quad([b0[0] - s[0], b0[1] - s[1], b0[2]], [b0[0] + s[0], b0[1] + s[1], b0[2]], [b1[0] + s[0] * 0.5, b1[1] + s[1] * 0.5, b1[2]], [b1[0] - s[0] * 0.5, b1[1] - s[1] * 0.5, b1[2]], bark, 0); m.quad([b0[0], b0[1], b0[2] - w], [b0[0], b0[1], b0[2] + w], [b1[0], b1[1], b1[2] + w * 0.5], [b1[0], b1[1], b1[2] - w * 0.5], bark, 0);
     m.blob([x + d[0] * r, y + d[1] * r, z], R * 0.52, leaf.map(v => v * (0.9 + 0.07 * (i % 4))) as any, 7, seed + i, 1.1, 0.72, 1); }

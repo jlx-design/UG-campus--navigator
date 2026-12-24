@@ -39,13 +39,17 @@ void main(){ vec3 c = texture(uCol, p).rgb; float ao = 1.0;
   if (uOn > 0.5) { float z = lz(p), s = 0.0, w = 0.0; for (int x = -2; x <= 1; x++) for (int y = -2; y <= 1; y++) { vec2 q = p + (vec2(x, y) + 0.5) * uPx * 2.0; float k = exp(-abs(lz(q) - z) * 14.0 / (0.4 + z * 0.08)) + 1e-4; s += texture(uAO, q).r * k; w += k; } ao = s / w; }
   c *= mix(vec3(1.0), vec3(ao, ao * 0.995, ao * 0.985), 0.9); vec2 e = p - 0.5; c *= 1.0 - 0.22 * dot(e, e); o = vec4(c, 1.0); }`;
 
+const RFS = `#define REAL\n${FS.replace('void main() {', `${SKY}\nvoid main() {`)}`;
+/** The same light for the map layer, drawn straight into the map's own picture. */
+export const mapRenderer = (gl: WebGLRenderingContext) => { const r = new ArchRenderer(gl, RFS, RVS, RSVS); r.bias = 0.0011; return r; };
+
 export class RealRenderer extends ArchRenderer {
   private g2: WebGL2RenderingContext | null; private skyP: WebGLProgram; private aoP: WebGLProgram | null = null; private mixP: WebGLProgram | null = null;
   private tri: WebGLBuffer; private L2 = new Map<WebGLProgram, Record<string, any>>(); private t: any = null; private w = 0; private h = 0;
   /** 2 = everything, 1 = no corner shadows, 0 = no smoothing pass at all. */
   quality = 2;
   constructor(gl: WebGLRenderingContext | WebGL2RenderingContext) {
-    super(gl as WebGLRenderingContext, `#define REAL\n${FS.replace('void main() {', `${SKY}\nvoid main() {`)}`, RVS, RSVS);
+    super(gl as WebGLRenderingContext, RFS, RVS, RSVS);
     this.g2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext ? gl : null; if (!this.g2) this.quality = 0;
     const G = this.gl; this.skyP = compile(G, SKY_VS, SKY_FS);
     this.tri = G.createBuffer()!; G.bindBuffer(G.ARRAY_BUFFER, this.tri); G.bufferData(G.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), G.STATIC_DRAW);
@@ -71,7 +75,7 @@ export class RealRenderer extends ArchRenderer {
     G.bindFramebuffer(G.FRAMEBUFFER, post ? this.t.ms : null); G.viewport(0, 0, w, h); G.enable(G.DEPTH_TEST); G.depthMask(true); G.clearColor(0.6, 0.72, 0.86, 1); G.clear(G.COLOR_BUFFER_BIT | G.DEPTH_BUFFER_BIT);
     const fog = [0.66, 0.77, 0.89];
     // `reach` is half the width the sun map covers: wider views need a coarser bias and wider corner shadows.
-    G.useProgram(this.main); G.uniform1f(this.u(this.main, 'uBias'), 0.00022 * Math.max(1, reach / 55)); const rad = Math.max(1.3, reach / 38), fade = Math.max(90, reach * 3.2);
+    this.bias = 0.00022 * Math.max(1, reach / 55); const rad = Math.max(1.3, reach / 38), fade = Math.max(90, reach * 3.2);
     this.draw(scenes, v.matrix, light, sun, v.eye, fog, reach > 60 ? 2600 : 900, true, 1);
     const S = this.skyP; G.useProgram(S); G.depthFunc(G.LEQUAL); G.uniform3fv(this.u(S, 'uR'), v.right); G.uniform3fv(this.u(S, 'uU'), v.up); G.uniform3fv(this.u(S, 'uF'), v.fwd); G.uniform3fv(this.u(S, 'uSun'), sun); G.uniform2f(this.u(S, 'uK'), v.tan * v.aspect, v.tan); this.full(S); G.depthFunc(G.LESS);
     if (!post || !g) return;
