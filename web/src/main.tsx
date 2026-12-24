@@ -1,4 +1,4 @@
-import { ARCH3D } from './config';
+import { PREVIEW } from './config';
 import React from 'react';
 import './lib/install'; // start listening for the install prompt before React mounts
 import { createRoot } from 'react-dom/client';
@@ -12,7 +12,7 @@ document.documentElement.style.setProperty('--gold', CAMPUS.brand.gold);
 createRoot(document.getElementById('root')!).render(<App />);
 
 // Service worker: offline app shell + update handling. Never caches API, auth or tile responses.
-if (!ARCH3D && 'serviceWorker' in navigator && location.protocol === 'https:') {
+if (!PREVIEW && 'serviceWorker' in navigator && location.protocol === 'https:') {
   addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').then(reg => {
       reg.addEventListener('updatefound', () => {

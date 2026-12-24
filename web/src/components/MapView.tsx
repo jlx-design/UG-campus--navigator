@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ARCH3D, CAMPUS, CAMPUS_BOUNDS, CAMPUS_CENTER, CAMPUS_ZOOM, CONFIG, MAX_BOUNDS, SITES } from '../config';
+import { ARCH3D, PREVIEW, CAMPUS, CAMPUS_BOUNDS, CAMPUS_CENTER, CAMPUS_ZOOM, CONFIG, MAX_BOUNDS, SITES } from '../config';
 import { useStore } from '../store';
 import { resolvedMapStyle } from '../theme';
 import { iconSvgString } from './Icon';
@@ -311,7 +311,7 @@ export function MapView({ visible, apiRef, filter, site }: { visible: boolean; a
     <div className="map-wrap" style={{ display: visible ? undefined : 'none' }} aria-hidden={!visible}>
       <div ref={el} className="map" role="application" aria-label="Campus map. Use the search box to find places." />
       {failed && <div className="map-banner" role="alert">{failed}</div>}
-      {ARCH3D && <div className="test-tag">{archFailed ? 'Test copy · new buildings failed to load' : 'Test copy · new 3D buildings'}</div>}
+      {PREVIEW && <div className="test-tag">{archFailed ? 'Test copy · new buildings failed to load' : 'Test copy · new 3D buildings'}</div>}
     </div>
   );
 }

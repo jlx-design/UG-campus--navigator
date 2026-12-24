@@ -17,8 +17,11 @@ const defaults = {
 export const CONFIG = { ...defaults, ...(typeof __UGNAV_CONFIG__ !== 'undefined' ? __UGNAV_CONFIG__ : {}) };
 export { CAMPUS };
 declare const __ARCH3D__: boolean | undefined;
-/** Test copy only: draw architectural buildings instead of grey blocks. */
+/** Draw architectural buildings instead of grey blocks (UG). */
 export const ARCH3D: boolean = typeof __ARCH3D__ !== 'undefined' && !!__ARCH3D__;
+declare const __PREVIEW__: boolean | undefined;
+/** Separate test copy: no service worker, and a label on the map. */
+export const PREVIEW: boolean = typeof __PREVIEW__ !== 'undefined' && !!__PREVIEW__;
 export const APP_NAME = CAMPUS.appName;
 
 // Campus frame ([lng, lat] order for MapLibre).
