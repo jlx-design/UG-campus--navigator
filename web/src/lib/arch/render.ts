@@ -14,7 +14,7 @@ void main() { vW = aPos; vNor = aNor; vCol = aCol; vUV = aUV; vL = uLight * vec4
 export const FS = `
 precision highp float;
 varying vec3 vNor; varying vec4 vCol; varying vec3 vW; varying vec4 vL; varying vec2 vUV;
-uniform vec3 uSun; uniform vec3 uEye; uniform sampler2D uShadow; uniform sampler2D uSigns; uniform sampler2D uPhoto; uniform float uShadowOn; uniform vec3 uFog; uniform float uFogFar; uniform float uHi; uniform float uDim;
+uniform float uBias; uniform vec3 uSun; uniform vec3 uEye; uniform sampler2D uShadow; uniform sampler2D uSigns; uniform sampler2D uPhoto; uniform float uShadowOn; uniform vec3 uFog; uniform float uFogFar; uniform float uHi; uniform float uDim;
 ${NOISE}
 float unpack(vec4 c){ return dot(c, vec4(1.0, 1.0/255.0, 1.0/65025.0, 1.0/16581375.0)); }
 float shadowAt(float ndl){
@@ -23,7 +23,10 @@ float shadowAt(float ndl){
   if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return 1.0;
   float s = 0.0; float px = 1.0 / 2048.0; float bias = 0.0006 + 0.0025 * (1.0 - ndl);
 #ifdef REAL
-  vec2 g = p.xy * 2048.0 - 0.5, fr = fract(g), b = (floor(g) + 0.5) * px; bias += 0.0007; // smooth-edged: neighbours blended by distance
+  bias = uBias * (1.0 + 3.0 * (1.0 - ndl));
+#endif
+#ifdef REAL
+  vec2 g = p.xy * 2048.0 - 0.5, fr = fract(g), b = (floor(g) + 0.5) * px; // smooth-edged: neighbours blended by distance
   for (int x = -1; x <= 2; x++) for (int y = -1; y <= 2; y++) { float wx = x == -1 ? 1.0 - fr.x : x == 2 ? fr.x : 1.0, wy = y == -1 ? 1.0 - fr.y : y == 2 ? fr.y : 1.0; s += (p.z - bias > unpack(texture2D(uShadow, b + vec2(float(x), float(y)) * px))) ? 0.0 : wx * wy; }
   return s / 9.0;
 #endif
@@ -54,7 +57,12 @@ void main() {
   } else if (mat == 7.0) { // foliage: leaf clusters, darker in the gaps, sun-tipped
     if (distance(uEye, vW) < 5.0) discard; // never let leaves fill the screen when walking under a tree
     vec3 q = vW * 3.4; float l = vn(q.xy + q.z * 1.7) * 0.6 + vn(q.yz * 2.1 + q.x) * 0.4;
+#ifdef REAL
+    vec3 w = vW + 0.35 * vec3(vn(vW.yz * 2.0), vn(vW.zx * 2.0), vn(vW.xy * 2.0)); float a = vn(w.xy * 2.3 + w.z * 1.9) * 0.5 + vn(w.yz * 5.1 - w.x * 3.3) * 0.32 + vn(w.zx * 11.0 + w.y * 7.0) * 0.3;
+    base *= (0.42 + 0.95 * smoothstep(0.22, 0.85, a)) * (0.62 + 0.46 * (0.5 + 0.5 * n.z)) * vec3(1.0 + 0.18 * a, 1.0, 0.92);
+#else
     base *= (0.45 + 0.85 * smoothstep(0.25, 0.8, l)) * (0.75 + 0.35 * n.z);
+#endif
   } else if (mat == 8.0) { // red soil / mulch
     base *= 0.8 + 0.3 * fbm(wp * 2.5);
   } else if (mat == 9.0) { // white gravel
@@ -94,14 +102,14 @@ void main() {
   float d0 = length(uEye - vW); vec3 v0 = (uEye - vW) / d0; if (mat != 16.0 && mat != 7.0 && dot(n, v0) < 0.0) n = -n;
   if (mat == 15.0) base = texture2D(uPhoto, vUV).rgb;
   vec3 alb = pow(max(base, 0.0), vec3(2.2));
-  if (mat == 0.0 || mat == 2.0 || mat == 11.0 || mat == 10.0) alb *= 0.70; else if (mat == 3.0) alb = mix(alb, vec3(dot(alb, vec3(0.333))), 0.24) * vec3(0.88, 0.92, 0.90); else if (mat == 5.0) { alb = mix(alb, vec3(dot(alb, vec3(0.333))), 0.16) * vec3(0.54, 0.49, 0.44); float dry = fbm(wp * 0.045 + 3.0) + 0.35 * fbm(wp * 0.6); alb = mix(alb, vec3(0.30, 0.25, 0.10) * (0.7 + 0.5 * vn(wp * 4.0)), 0.55 * smoothstep(0.55, 0.95, dry)); alb = mix(alb, vec3(0.34, 0.15, 0.07) * (0.7 + 0.5 * vn(wp * 3.0)), smoothstep(0.86, 1.0, dry + 0.12 * vn(wp * 1.7))); } else if (mat == 6.0) alb *= 1.15; else if (mat == 4.0 || mat == 14.0 || mat == 12.0 || mat == 23.0) alb *= 0.62; else if (mat == 16.0 || mat == 7.0) alb *= 0.62;
+  if (mat == 0.0 || mat == 2.0 || mat == 11.0 || mat == 10.0) alb *= 0.70; else if (mat == 3.0) alb = mix(alb, vec3(dot(alb, vec3(0.333))), 0.24) * vec3(0.88, 0.92, 0.90); else if (mat == 5.0) { alb = mix(alb, vec3(dot(alb, vec3(0.333))), 0.08) * vec3(0.47, 0.46, 0.38); float dry = fbm(wp * 0.045 + 3.0) + 0.35 * fbm(wp * 0.6); alb = mix(alb, vec3(0.30, 0.25, 0.10) * (0.7 + 0.5 * vn(wp * 4.0)), 0.42 * smoothstep(0.58, 1.0, dry)); alb = mix(alb, vec3(0.27, 0.15, 0.08) * (0.7 + 0.5 * vn(wp * 3.0)), 0.85 * smoothstep(0.98, 1.12, dry + 0.12 * vn(wp * 1.7))); } else if (mat == 6.0) alb *= 1.15; else if (mat == 4.0 || mat == 14.0 || mat == 12.0 || mat == 23.0) alb *= 0.62; else if (mat == 16.0 || mat == 7.0) alb *= 0.62;
   float nl = dot(n, uSun); float leaf = (mat == 16.0 || mat == 7.0) ? 1.0 : 0.0; if (leaf > 0.5) nl = nl * 0.62 + 0.38;
   float s0 = nl > 0.0 ? shadowAt(max(nl, 0.0)) : 0.0; if (leaf > 0.5) s0 = 0.25 + 0.75 * s0;
   vec3 light = vec3(1.0, 0.92, 0.80) * 2.5 * max(nl, 0.0) * s0 + mix(vec3(0.44, 0.40, 0.32), vec3(0.40, 0.52, 0.70), 0.5 + 0.5 * n.z) * 1.08;
   vec3 c0 = alb * light; float ndv = max(dot(n, v0), 0.0); vec3 hv = normalize(uSun + v0); float nh = max(dot(n, hv), 0.0);
   if (mat == 1.0) { vec3 r = reflect(-v0, n); float fr = 0.05 + 0.95 * pow(1.0 - ndv, 5.0); vec3 e = r.z > 0.02 ? skyCol(r) + vec3(0.5) * smoothstep(0.55, 0.8, fbm(r.xy / (r.z + 0.2) + 2.0)) : vec3(0.22, 0.21, 0.17); c0 = alb * light * 0.35 + e * (fr + 0.07); if (r.z > 0.02) c0 += vec3(3.0, 2.7, 2.2) * pow(max(dot(r, uSun), 0.0), 400.0) * s0; }
   if (gloss > 0.0) c0 += vec3(0.25) * pow(nh, 40.0) * s0;
-  c0 = mix(c0, vec3(0.50, 0.64, 0.84), clamp((d0 - 60.0) / uFogFar, 0.0, 0.6));
+  c0 = mix(c0, vec3(0.50, 0.64, 0.84), clamp((d0 - uFogFar * 0.0667) / uFogFar, 0.0, 0.6));
   c0 *= 0.62; c0 = (c0 * (2.51 * c0 + 0.03)) / (c0 * (2.43 * c0 + 0.59) + 0.14);
   gl_FragColor = vec4(pow(clamp(c0, 0.0, 1.0), vec3(0.4545)), 1.0); return;
 #endif
@@ -124,7 +132,7 @@ void main() {
   gl_FragColor = vec4(col, 1.0);
 }`;
 
-const SVS = `attribute vec3 aPos; uniform mat4 uLight; void main(){ gl_Position = uLight * vec4(aPos, 1.0); }`;
+export const SVS = `attribute vec3 aPos; uniform mat4 uLight; void main(){ gl_Position = uLight * vec4(aPos, 1.0); }`;
 const SFS = `precision highp float;
 vec4 pack(float d){ vec4 e = vec4(1.0, 255.0, 65025.0, 16581375.0) * d; e = fract(e); e -= e.yzww * vec4(1.0/255.0, 1.0/255.0, 1.0/255.0, 0.0); return e; }
 void main(){ gl_FragColor = pack(gl_FragCoord.z); }`;
@@ -136,14 +144,14 @@ export function compile(gl: WebGLRenderingContext, vs: string, fs: string) {
   return p;
 }
 
-export interface Scene { buf: WebGLBuffer; count: number; hi?: boolean; cx?: number; cy?: number; r?: number }
+export interface Scene { buf: WebGLBuffer; count: number; hi?: boolean; cx?: number; cy?: number; r?: number; /** Per-copy placement (x, y, scale, turn) and how many copies. */ inst?: WebGLBuffer; copies?: number }
 const STRIDE = 48;
 
 export class ArchRenderer {
   gl: WebGLRenderingContext; main: WebGLProgram; shadow: WebGLProgram; fbo: WebGLFramebuffer | null = null; shadowTex: WebGLTexture | null = null; signTex: WebGLTexture; photoTex: WebGLTexture; size = 2048;
   loc: Record<string, any> = {};
-  constructor(gl: WebGLRenderingContext, fs = FS) {
-    this.gl = gl; this.main = compile(gl, VS, fs); this.shadow = compile(gl, SVS, SFS);
+  constructor(gl: WebGLRenderingContext, fs = FS, vs = VS, svs = SVS) {
+    this.gl = gl; this.main = compile(gl, vs, fs); this.shadow = compile(gl, svs, SFS); this.loc.aInst = gl.getAttribLocation(this.main, 'aInst'); this.loc.sInst = gl.getAttribLocation(this.shadow, 'aInst');
     for (const n of ['aPos', 'aNor', 'aCol', 'aUV']) this.loc[n] = gl.getAttribLocation(this.main, n);
     for (const n of ['uMatrix', 'uLight', 'uSun', 'uEye', 'uShadow', 'uSigns', 'uPhoto', 'uShadowOn', 'uFog', 'uFogFar', 'uHi', 'uDim']) this.loc[n] = gl.getUniformLocation(this.main, n);
     this.loc.sPos = gl.getAttribLocation(this.shadow, 'aPos'); this.loc.sLight = gl.getUniformLocation(this.shadow, 'uLight');
@@ -176,12 +184,20 @@ export class ArchRenderer {
     const gl = this.gl, b = gl.createBuffer()!; gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data instanceof Float32Array ? data : new Float32Array(data), gl.STATIC_DRAW);
     return { buf: b, count: data.length / 12 };
   }
+  /** Draws a scene once, or many placed copies of it. */
+  private put(s: Scene, at: number) {
+    const gl = this.gl as any; if (at < 0) return gl.drawArrays(gl.TRIANGLES, 0, s.count);
+    if (!s.inst) { gl.disableVertexAttribArray(at); gl.vertexAttrib4f(at, 0, 0, 1, 0); return gl.drawArrays(gl.TRIANGLES, 0, s.count); }
+    if (!gl.drawArraysInstanced) return;
+    gl.bindBuffer(gl.ARRAY_BUFFER, s.inst); gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 4, gl.FLOAT, false, 16, 0); gl.vertexAttribDivisor(at, 1);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, s.count, s.copies); gl.vertexAttribDivisor(at, 0); gl.disableVertexAttribArray(at);
+  }
   /** Renders the sun's depth map. `light` maps scene metres to clip space as seen from the sun. Restores the previous framebuffer and viewport. */
   shadowPass(scenes: Scene[], light: number[], restoreFbo: WebGLFramebuffer | null, viewport: Int32Array | number[]) {
     const gl = this.gl; if (!this.fbo) return false;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.viewport(0, 0, this.size, this.size); gl.clearColor(1, 1, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST); gl.useProgram(this.shadow); gl.uniformMatrix4fv(this.loc.sLight, false, light);
-    for (const s of scenes) { gl.bindBuffer(gl.ARRAY_BUFFER, s.buf); gl.enableVertexAttribArray(this.loc.sPos); gl.vertexAttribPointer(this.loc.sPos, 3, gl.FLOAT, false, STRIDE, 0); gl.drawArrays(gl.TRIANGLES, 0, s.count); }
+    for (const s of scenes) { gl.bindBuffer(gl.ARRAY_BUFFER, s.buf); gl.enableVertexAttribArray(this.loc.sPos); gl.vertexAttribPointer(this.loc.sPos, 3, gl.FLOAT, false, STRIDE, 0); this.put(s, this.loc.sInst); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, restoreFbo); gl.viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
     return true;
   }
@@ -197,7 +213,7 @@ export class ArchRenderer {
       gl.enableVertexAttribArray(L.aNor); gl.vertexAttribPointer(L.aNor, 3, gl.FLOAT, false, STRIDE, 12);
       gl.enableVertexAttribArray(L.aCol); gl.vertexAttribPointer(L.aCol, 4, gl.FLOAT, false, STRIDE, 24);
       gl.enableVertexAttribArray(L.aUV); gl.vertexAttribPointer(L.aUV, 2, gl.FLOAT, false, STRIDE, 40);
-      gl.uniform1f(L.uHi, s.hi ? 1 : 0); gl.drawArrays(gl.TRIANGLES, 0, s.count);
+      gl.uniform1f(L.uHi, s.hi ? 1 : 0); this.put(s, L.aInst);
     }
   }
   free(s: Scene) { this.gl.deleteBuffer(s.buf); }

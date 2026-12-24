@@ -127,7 +127,7 @@ export function shadeTree(m: Mesh, x: number, y: number, h: number, seed: number
   const bark = C('#6d5a48'), leaf = [C('#46702f'), C('#527c33'), C('#3c652c')][seed % 3], R = h * 0.52; m.cylinder([x, y, 0], 0.2 + h * 0.022, h * 0.34, bark, 8);
   for (let i = 0; i < 5; i++) { const a = seed + i * 1.257, d: P2 = [Math.cos(a), Math.sin(a)], r = R * (0.5 + 0.12 * (i % 3)), z = h * (0.66 + 0.07 * (i % 2)), w = 0.1 + h * 0.006, s: P2 = [-d[1] * w, d[0] * w];
     const b0: V3 = [x, y, h * 0.3], b1: V3 = [x + d[0] * r, y + d[1] * r, z]; m.quad([b0[0] - s[0], b0[1] - s[1], b0[2]], [b0[0] + s[0], b0[1] + s[1], b0[2]], [b1[0] + s[0] * 0.5, b1[1] + s[1] * 0.5, b1[2]], [b1[0] - s[0] * 0.5, b1[1] - s[1] * 0.5, b1[2]], bark, 0); m.quad([b0[0], b0[1], b0[2] - w], [b0[0], b0[1], b0[2] + w], [b1[0], b1[1], b1[2] + w * 0.5], [b1[0], b1[1], b1[2] - w * 0.5], bark, 0);
-    m.blob([x + d[0] * r, y + d[1] * r, z], R * 0.52, leaf.map(v => v * (0.9 + 0.07 * (i % 4))) as any, 7, seed + i, 1.1, 0.62, 1); }
+    m.blob([x + d[0] * r, y + d[1] * r, z], R * 0.52, leaf.map(v => v * (0.9 + 0.07 * (i % 4))) as any, 7, seed + i, 1.1, 0.72, 1); }
   m.blob([x, y, h * 0.86], R * 0.6, leaf.map(v => v * 1.1) as any, 7, seed + 9, 1.1, 0.6, 1);
 }
 

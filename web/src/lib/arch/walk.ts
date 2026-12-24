@@ -4,8 +4,9 @@ import { Mesh, P2, V3, RGB } from './mesh';
 import { buildSimple, STYLES } from './building';
 import { Scene, sunMatrix } from './render';
 import { RealRenderer, View } from './real';
-import { COL, polygon, topiary, shrub, palm, gardenBed, royalPalm, shadeTree, croton, hedge, stoneWall, lilyPond } from './environment';
+import { COL, polygon, topiary, shrub, palm, gardenBed, croton, hedge, stoneWall, lilyPond } from './environment';
 import { isBlock, longest } from './legon';
+import { groundMap, plant, Scatter } from './scatter';
 import type { World, WorldBuilding } from './layer';
 import { LANDMARKS, SHEET_URL, at, garden, getBytes, landmarkFor, placeModel, swapIn } from './models';
 
@@ -32,6 +33,9 @@ const CSS = `
 .wk .stick{position:absolute;left:22px;bottom:calc(28px + env(safe-area-inset-bottom));width:128px;height:128px;border-radius:50%;background:#ffffff55;border:2px solid #ffffffaa;touch-action:none}
 .wk .knob{position:absolute;left:36px;top:36px;width:56px;height:56px;border-radius:50%;background:#fff;box-shadow:0 2px 8px #0005;pointer-events:none}
 .wk .run{position:absolute;right:22px;bottom:calc(50px + env(safe-area-inset-bottom));width:76px;height:76px;padding:0;border-radius:50%}
+.wk.sky .where{top:auto;bottom:calc(30px + env(safe-area-inset-bottom));left:auto;right:16px;transform:none;max-width:50%}
+.wk .z{width:42px;height:42px;padding:0!important;font-size:20px!important}
+.wk .z[hidden],.wk .run[hidden]{display:none}
 .wk .run.on{background:#1d4ed8;color:#fff}
 .wk .list{position:absolute;inset:calc(60px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));background:#fff;border-radius:18px;box-shadow:0 8px 30px #0005;display:none;flex-direction:column;padding:12px;gap:8px;z-index:3}
 .wk .list.open{display:flex}
@@ -45,8 +49,8 @@ const cross = (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b
 const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const unit = (a: number[]) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return a.map(v => v / l); };
 function mul4(a: number[], b: number[]) { const o = new Array(16).fill(0); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) o[j * 4 + i] += a[k * 4 + i] * b[j * 4 + k]; return o; }
-const NEAR = 0.3, FAR = 1600;
-function viewOf(eye: number[], at: number[], fovY: number, aspect: number): View {
+const FAR = 1600;
+function viewOf(eye: number[], at: number[], fovY: number, aspect: number, NEAR = 0.3): View {
   const z = unit([eye[0] - at[0], eye[1] - at[1], eye[2] - at[2]]), x = unit(cross([0, 0, 1], z)), y = cross(z, x);
   const V = [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1], t = 1 / Math.tan(fovY / 2);
   return { matrix: mul4([t / aspect, 0, 0, 0, 0, t, 0, 0, 0, 0, (FAR + NEAR) / (NEAR - FAR), -1, 0, 0, (2 * FAR * NEAR) / (NEAR - FAR), 0], V), eye, right: x, up: y, fwd: z.map(v => -v), tan: 1 / t, aspect, near: NEAR, far: FAR };
@@ -71,7 +75,7 @@ export function startWalk(opts: WalkOptions) {
   const root = document.createElement('div'); root.className = 'wk'; root.setAttribute('role', 'application'); root.setAttribute('aria-label', 'Walk the campus');
   root.innerHTML = `<style>${CSS}</style><canvas class="wk-3d"></canvas>
     <div class="top"><canvas class="map" width="224" height="224" aria-label="Small map"></canvas>
-      <div class="col"><button data-a="exit">✕ Exit</button><button data-a="goto">Go to…</button></div></div>
+      <div class="col"><button data-a="exit">✕ Exit</button><button data-a="goto">Go to…</button><button data-a="sky">From above</button><button data-a="in" class="z" hidden aria-label="Closer">+</button><button data-a="out" class="z" hidden aria-label="Further away">−</button></div></div>
     <div class="where" hidden></div><div class="stick" aria-label="Move"><div class="knob"></div></div><button class="run">Run</button>
     <div class="list"><input placeholder="Search a place" aria-label="Search a place"><div class="rows"></div><button data-a="close">Close</button></div>
     <div class="busy">Building the campus…</div>`;
@@ -80,9 +84,10 @@ export function startWalk(opts: WalkOptions) {
   const cv = $<HTMLCanvasElement>('.wk-3d'), mini = $<HTMLCanvasElement>('.map'), mc = mini.getContext('2d')!, where = $('.where'), knob = $('.knob'), stick = $('.stick'), runBtn = $('.run'), list = $('.list'), rows = $('.rows'), busy = $('.busy'), search = $<HTMLInputElement>('input');
   const gl = (cv.getContext('webgl2', { antialias: false, alpha: false }) || cv.getContext('webgl', { antialias: true, alpha: false })) as WebGLRenderingContext | null;
 
-  let R: RealRenderer, world: World | null = null, items: Item[] = [], statics: Scene[] = [], models = new Map<string, ArrayBuffer>(), SUN = SUN0, scale = 1.5, slow = 20, seenFrames = 0, prev = 0, beacon: Scene | null = null;
+  let R: RealRenderer, scatter: Scatter, world: World | null = null, items: Item[] = [], statics: Scene[] = [], models = new Map<string, ArrayBuffer>(), SUN = SUN0, scale = 1.5, slow = 20, seenFrames = 0, prev = 0, beacon: Scene | null = null;
   let px = 0, py = 0, face = 0, yaw = 0, pitch = 0, run = false, phase = 0, moving = false;
-  let mx = 0, my = 0, stopped = false, raf = 0, last = 0, light: number[] = [], shadowX = 1e9, shadowY = 1e9, shadowYaw = 0, lodAt = 0, hudAt = 0, dest = opts.destination || null, destXY: P2 | null = null;
+  let mx = 0, my = 0, stopped = false, raf = 0, last = 0, light: number[] = [], shadowX = 1e9, shadowY = 1e9, shadowYaw = 0, shadowR = 0, lodAt = 0, hudAt = 0, dest = opts.destination || null, destXY: P2 | null = null;
+  let sky = false, lift = 0, dist = 170, tilt = 0.72; // view from above: on, how far risen (0–1), distance and tilt
   const keys = new Set<string>();
 
   const free = (s?: Scene | null) => { if (s) R.free(s); };
@@ -98,40 +103,40 @@ export function startWalk(opts: WalkOptions) {
       m.quad(P(a, -hw, -hw * 0.6), P(b, -hw, hw * 0.6), P(b, hw, hw * 0.6), P(a, hw, -hw * 0.6), col, mat);
     };
     const wide = (c: string) => (c === 'primary' || c === 'secondary' ? 4.5 : c === 'tertiary' ? 4 : c === 'minor' ? 3.2 : 2.2);
-    for (const r of w.roads) if (r.cls !== 'path') for (let i = 0; i < r.pts.length - 1; i++) { strip(r.pts[i], r.pts[i + 1], wide(r.cls) + 3.4, 0.015, [0.66, 0.5, 0.39], 8); strip(r.pts[i], r.pts[i + 1], wide(r.cls) + 2, 0.02, SLAB, 23); strip(r.pts[i], r.pts[i + 1], wide(r.cls) + 0.22, 0.03, [0.93, 0.92, 0.88], 0); }
+    for (const r of w.roads) if (r.cls !== 'path' && !r.aisle) for (let i = 0; i < r.pts.length - 1; i++) { strip(r.pts[i], r.pts[i + 1], wide(r.cls) + 3.4, 0.015, [0.66, 0.5, 0.39], 8); strip(r.pts[i], r.pts[i + 1], wide(r.cls) + 2, 0.02, SLAB, 23); strip(r.pts[i], r.pts[i + 1], wide(r.cls) + 0.22, 0.03, [0.93, 0.92, 0.88], 0); }
     for (const r of w.roads) for (let i = 0; i < r.pts.length - 1; i++) {
       const a = r.pts[i], b = r.pts[i + 1];
       if (r.cls === 'path') { strip(a, b, 1.3, 0.045, SLAB, 23); continue; }
+      if (r.aisle) { strip(a, b, 7.4, 0.05, COL.asphalt, 6); const L = Math.hypot(b[0] - a[0], b[1] - a[1]), u: P2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; for (let s = 1.65; s < L - 1; s += 2.7) for (const e of [-1, 1]) { const c = (d: number): P2 => [a[0] + u[0] * s - u[1] * e * d, a[1] + u[1] * s + u[0] * e * d]; strip(c(2.7), c(7.2), 0.05, 0.07, COL.line, 0); } continue; }
       strip(a, b, wide(r.cls), 0.06 + (r.cls === 'service' ? 0 : 0.005), COL.asphalt, 6);
       if (r.cls !== 'service') { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), u: P2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
         for (let s = 2; s < L - 2; s += 6) strip([a[0] + u[0] * s, a[1] + u[1] * s], [a[0] + u[0] * (s + 2.4), a[1] + u[1] * (s + 2.4)], 0.08, 0.08, COL.line, 0); }
     }
     if (m.data.length) statics.push(R.upload(m.data));
-    // Trees and lamps beside the roads (decoration).
-    Mesh.leafy = true; const cells = new Map<string, Mesh>(); const taken = new Set<string>(); let count = 0;
-    const blocked = (x: number, y: number) => w.roads.some(r => r.pts.some((p, i) => i && segDist(x, y, r.pts[i - 1], p).d < (r.cls === 'path' ? 2.5 : 6))) || w.buildings.some(b => Math.abs(x - b.cx) < b.r + 4 && Math.abs(y - b.cy) < b.r + 4 && (inside(x, y, b) || inside(x + 3.5, y, b) || inside(x - 3.5, y, b) || inside(x, y + 3.5, b) || inside(x, y - 3.5, b)));
-    for (const r of w.roads) if (r.cls !== 'path') for (let i = 0; i < r.pts.length - 1; i++) {
-      const a = r.pts[i], b = r.pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1) continue; const u: P2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
-      const avenue = r.cls !== 'service' && r.cls !== 'minor';
-      for (let s = 5; s < L; s += avenue ? 11 : 13) for (const side of [-1, 1]) {
-        const off = wide(r.cls) + 3.6, x = a[0] + u[0] * s - u[1] * side * off, y = a[1] + u[1] * s + u[0] * side * off, k = `${Math.round(x / 9)},${Math.round(y / 9)}`;
-        if (count >= 460 || taken.has(k) || Math.hypot(x, y) > 600) continue; taken.add(k); if (blocked(x, y)) continue;
-        const h = Math.abs(Math.round(x * 13 + y * 7)), n = Math.round(s / (avenue ? 11 : 13)); count++;
-        const ck = `${Math.floor(x / 90)},${Math.floor(y / 90)}`; let t = cells.get(ck); if (!t) cells.set(ck, (t = new Mesh()));
-        if (h % 11 === 0) { t.cylinder([x, y, 0], 0.09, 6.5, COL.lamp, 6, 11); t.box([x - 0.25, y - 0.2, 6.4], [1, 0, 0], [0, 1, 0], 0.7, 0.4, 0.2, COL.lamp, 11); continue; }
-        // Royal palms line the avenues; side roads mix them with old shade trees and crotons.
-        if (avenue ? n % 3 !== 2 : n % 4 === 1) { royalPalm(t, x, y, 9.5 + (h % 5) * 0.8, h % 11); continue; }
-        if (n % 4 === 3) { croton(t, x, y, 0.75 + (h % 3) * 0.12, h); croton(t, x + u[0] * 1.6, y + u[1] * 1.6, 0.6, h + 1); hedge(t, [x - u[0] * 4, y - u[1] * 4], [x - u[0] * 1.2, y - u[1] * 1.2]); continue; }
-        shadeTree(t, x - u[1] * side * 2, y + u[0] * side * 2, 7.5 + (h % 5), h % 17);
-      }
-    }
+    drawAreas(w);
+    const ground = groundMap(w, inRing), blocked = (x: number, y: number) => ground(x, y) > 1;
+    scatter.clear(); scatter.spots = plant(w, ground, wide); Mesh.leafy = true;
     const pond = w.toLocal(-0.1870479, 5.6510737); // listed as Balme Library Fountain; its size is judged from a photo
     if (Math.hypot(pond[0], pond[1]) < 600 && !blocked(pond[0], pond[1])) { const t = new Mesh(); lilyPond(t, pond[0], pond[1], 15, 10); const sc = R.upload(t.data); sc.cx = pond[0]; sc.cy = pond[1]; sc.r = 20; statics.push(sc); }
-    for (const [k, t] of cells) { const [i, j] = k.split(',').map(Number), sc = R.upload(t.data); sc.cx = i * 90 + 45; sc.cy = j * 90 + 45; sc.r = 70; statics.push(sc); }
     Mesh.leafy = false;
   }
 
   /** Paved forecourt, clipped conifers, flower beds and palms at the front of halls and the library (decoration). */
+  function drawAreas(w: World) {
+    const m = new Mesh(), white: RGB = [0.95, 0.95, 0.92];
+    for (const a of w.areas) { if (a.kind === 'wood' || a.ring.length > 120) continue; if (a.kind === 'water') { polygon(m, a.ring, 0.04, [0.13, 0.2, 0.19], 1); continue; }
+      const r = a.ring, e = longest(r), p = r[e], q = r[(e + 1) % r.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]), u: P2 = [(q[0] - p[0]) / L, (q[1] - p[1]) / L], n: P2 = [-u[1], u[0]]; let s0 = 1e9, s1 = -1e9, d0 = 1e9, d1 = -1e9, area = 0;
+      r.forEach((c, i) => { const s = (c[0] - p[0]) * u[0] + (c[1] - p[1]) * u[1], d = (c[0] - p[0]) * n[0] + (c[1] - p[1]) * n[1], b = r[(i + 1) % r.length]; s0 = Math.min(s0, s); s1 = Math.max(s1, s); d0 = Math.min(d0, d); d1 = Math.max(d1, d); area += (c[0] * b[1] - b[0] * c[1]) / 2; });
+      const big = area > 2500; polygon(m, r, 0.03, big ? [0.62, 0.6, 0.36] : [0.42, 0.55, 0.46], big ? 5 : 0); if (area < 0.82 * (s1 - s0) * (d1 - d0)) continue; // odd shapes get no markings
+      const g = big ? 4 : 1, w0 = big ? 0.12 : 0.06, P = (s: number, d: number): V3 => [p[0] + u[0] * s + n[0] * d, p[1] + u[1] * s + n[1] * d, 0.07]; const bar = (a0: number, a1: number, b0: number, b1: number) => m.quad(P(a0, b0), P(a1, b0), P(a1, b1), P(a0, b1), white, 0);
+      const box = (a0: number, a1: number, b0: number, b1: number) => { bar(a0, a1, b0 - w0, b0 + w0); bar(a0, a1, b1 - w0, b1 + w0); bar(a0 - w0, a0 + w0, b0, b1); bar(a1 - w0, a1 + w0, b0, b1); };
+      const A = s0 + g, B = s1 - g, C = d0 + g, D = d1 - g, ms = (A + B) / 2, md = (C + D) / 2, rad = Math.min(9.15, (D - C) * 0.14); box(A, B, C, D); bar(ms - w0, ms + w0, C, D);
+      for (let i = 0; i < 40; i++) { const t0 = (i / 40) * 6.2832, t1 = ((i + 1) / 40) * 6.2832, c = (t: number, k: number) => P(ms + Math.cos(t) * k, md + Math.sin(t) * k); m.quad(c(t0, rad - w0), c(t0, rad + w0), c(t1, rad + w0), c(t1, rad - w0), white, 0); }
+      if (big) { const bw = Math.min(20, (D - C) * 0.3), bd = Math.min(16.5, (B - A) * 0.16); box(A, A + bd, md - bw, md + bw); box(B - bd, B, md - bw, md + bw); }
+    }
+    if (m.data.length) statics.push(R.upload(m.data));
+  }
+
   function frontage(m: Mesh, b: WorldBuilding, w: World) {
     const ring = b.outer, e = b.front ?? longest(ring), a = ring[e], q = ring[(e + 1) % ring.length], L = Math.hypot(q[0] - a[0], q[1] - a[1]); if (L < 11 || b.area < 110) return;
     const u: P2 = [(q[0] - a[0]) / L, (q[1] - a[1]) / L], n: P2 = [u[1], -u[0]];
@@ -168,10 +173,10 @@ export function startWalk(opts: WalkOptions) {
     let verts = 0, built = false;
     for (const { it, d } of near) {
       if (it.b.hidden) continue;
-      if (it.near && (d > (it.b.site ? 600 : 170) || verts + it.near.count > 900000)) { free(it.near); it.near = undefined; }
+      if (it.near && (d > (it.b.site ? 600 : sky ? 320 : 170) || verts + it.near.count > (sky ? 1400000 : 900000))) { free(it.near); it.near = undefined; }
       if (it.near) { verts += it.near.count; continue; }
       const site = it.b.site;
-      if (d < (site ? 560 : 120) && verts < 800000 && performance.now() - t0 < budgetMs) {
+      if (d < (site ? 560 : sky ? 260 : 120) && verts < (sky ? 1300000 : 800000) && performance.now() - t0 < budgetMs) {
         let data: Float32Array | number[]; Mesh.leafy = true;
         if (site) { const g = new Mesh(); garden(g, site.l, site.pose); const a = placeModel(site.l, site.data, site.pose); data = new Float32Array(a.length + g.data.length); data.set(a); data.set(g.data, a.length); }
         else { const m = world.detail(it.b); frontage(m, it.b, world); data = m.data; }
@@ -180,6 +185,11 @@ export function startWalk(opts: WalkOptions) {
       if (!site && !it.near && !it.far && d < 600) { const m = new Mesh(); buildSimple(m, it.b.outer, it.b.holes, it.b.levels, it.b.hero ? STYLES.hall : STYLES[it.b.kind]); it.far = R.upload(m.data); }
     }
     if (built) { R.setSigns(world.signs()); shadowX = 1e9; }
+  }
+
+  function setSky(on: boolean) {
+    sky = on; root.classList.toggle('sky', on); runBtn.hidden = on; for (const b of root.querySelectorAll<HTMLElement>('.z')) b.hidden = !on; $('[data-a=sky]').textContent = on ? 'Walk here' : 'From above';
+    if (!on && world && world.buildings.some(b => inside(px, py, b))) { const keep = yaw; spawn(world, px, py); face = yaw = keep; } // come down beside the building, not inside it
   }
 
   function setDestination(d: typeof dest) {
@@ -232,7 +242,7 @@ export function startWalk(opts: WalkOptions) {
   function hud() {
     if (!world) return;
     let text = '';
-    if (destXY && dest) { const d = Math.hypot(destXY[0] - px, destXY[1] - py); text = d < 25 ? `You've reached ${dest.name}` : `${dest.name} · ${Math.round(d / 5) * 5} m`; }
+    if (destXY && dest) { const d = Math.hypot(destXY[0] - px, destXY[1] - py); text = sky && d < 90 ? dest.name : d < 25 ? `You've reached ${dest.name}` : `${dest.name} · ${Math.round(d / 5) * 5} m`; }
     else { let best = 45, name = ''; for (const p of world.places) { const d = Math.hypot(p.x - px, p.y - py); if (d < best) { best = d; name = p.name; } } text = name ? `Near ${name}` : ''; }
     if (Math.hypot(px, py) > 680) text = 'Edge of this area · tap Go to… to travel further';
     where.textContent = text; where.hidden = !text;
@@ -251,26 +261,29 @@ export function startWalk(opts: WalkOptions) {
     yaw += ((keys.has('arrowright') ? 1 : 0) - (keys.has('arrowleft') ? 1 : 0)) * dt * 2;
     let ix = mx + kx, iy = my + ky; const mag = Math.min(1, Math.hypot(ix, iy)); moving = mag > 0.08;
     if (moving) {
-      const a = yaw + Math.atan2(ix, iy), v = (run || keys.has('shift') ? 9 : 3.2) * mag, step = v * dt, n = Math.ceil(step / 0.3);
-      for (let i = 0; i < n; i++) { let x = px + (Math.sin(a) * step) / n, y = py + (Math.cos(a) * step) / n; [x, y] = collide(x, y, world.buildings); if (Math.hypot(x, y) < 700) { px = x; py = y; } }
+      const a = yaw + Math.atan2(ix, iy), v = (sky ? dist * 0.32 : run || keys.has('shift') ? 9 : 3.2) * mag, step = v * dt, n = sky ? 1 : Math.ceil(step / 0.3);
+      for (let i = 0; i < n; i++) { let x = px + (Math.sin(a) * step) / n, y = py + (Math.cos(a) * step) / n; if (!sky) [x, y] = collide(x, y, world.buildings); if (Math.hypot(x, y) < (sky ? 480 : 700)) { px = x; py = y; } }
       let d = a - face; d = Math.atan2(Math.sin(d), Math.cos(d)); face += d * Math.min(1, dt * 10); phase += step * 4.2;
     }
     if (t - lodAt > 350) { lodAt = t; updateDetail(25); }
     if (t - hudAt > 120) { hudAt = t; hud(); drawMini(); }
     // Camera at eye height, with a slight step motion.
     const f = [Math.sin(yaw), Math.cos(yaw)], z = 1.7 + (moving ? Math.abs(Math.sin(phase)) * (run ? 0.045 : 0.025) : 0);
-    const eye = [px, py, z], at = [px + f[0] * Math.cos(pitch) * 10, py + f[1] * Math.cos(pitch) * 10, z - Math.sin(pitch) * 10];
-    const seen = statics.filter(s => s.r === undefined || (Math.hypot(s.cx! - px, s.cy! - py) < 420 && (s.cx! - px) * f[0] + (s.cy! - py) * f[1] > -s.r - 12));
-    const visible: Scene[] = [...seen], casters: Scene[] = statics.filter(s => s.r !== undefined && Math.hypot(s.cx! - px, s.cy! - py) < 75 + s.r);
+    lift += Math.max(-dt * 1.4, Math.min(dt * 1.4, (sky ? 1 : 0) - lift)); const k = lift * lift * (3 - 2 * lift), high = lift > 0.02;
+    let eye = [px, py, z], at = [px + f[0] * Math.cos(pitch) * 10, py + f[1] * Math.cos(pitch) * 10, z - Math.sin(pitch) * 10];
+    if (high) { const e = [px - f[0] * Math.cos(tilt) * dist, py - f[1] * Math.cos(tilt) * dist, Math.sin(tilt) * dist], mix = (a: number[], b: number[]) => a.map((v, i) => v + (b[i] - v) * k); eye = mix(eye, e); at = mix(at, [px, py, 4]); }
+    if (scatter.update(px, py, high)) shadowX = 1e9;
+    const seen = statics.filter(s => high || s.r === undefined || (Math.hypot(s.cx! - px, s.cy! - py) < 420 && (s.cx! - px) * f[0] + (s.cy! - py) * f[1] > -s.r - 12));
+    const reach = high ? Math.max(70, Math.min(300, dist * 1.25)) : 55, visible: Scene[] = [...seen, ...scatter.scenes], casters: Scene[] = [...statics.filter(s => s.r !== undefined && Math.hypot(s.cx! - px, s.cy! - py) < reach + 20 + s.r), ...scatter.scenes];
     for (const it of items) {
       const dx = it.b.cx - px, dy = it.b.cy - py, d = Math.hypot(dx, dy) - it.b.r, s = it.near || it.far; if (!s || d > 600) continue;
-      if (d < 90) casters.push(s);
-      if (d < 25 || dx * f[0] + dy * f[1] + it.b.r > -12) { s.hi = false; visible.push(s); }
+      if (d < (high ? reach + 30 : 90)) casters.push(s);
+      if (high || d < 25 || dx * f[0] + dy * f[1] + it.b.r > -12) { s.hi = false; visible.push(s); }
     }
-    if (Math.hypot(px - shadowX, py - shadowY) > 6 || Math.abs(Math.atan2(Math.sin(yaw - shadowYaw), Math.cos(yaw - shadowYaw))) > 0.5) { shadowYaw = yaw; shadowX = px; shadowY = py; light = sunMatrix(SUN as any, px + f[0] * 20, py + f[1] * 20, 55); R.shadowPass(casters, light, null, [0, 0, W, H]); }
-    if (beacon && destXY && Math.hypot(destXY[0] - px, destXY[1] - py) > 120) visible.push(beacon); // the pole only guides from far off
+    if (Math.abs(reach - shadowR) > 4 || Math.hypot(px - shadowX, py - shadowY) > (high ? reach * 0.12 : 6) || !high && Math.abs(Math.atan2(Math.sin(yaw - shadowYaw), Math.cos(yaw - shadowYaw))) > 0.5) { shadowYaw = yaw; shadowX = px; shadowY = py; shadowR = reach; const o = high ? reach * 0.22 : 20; light = sunMatrix(SUN as any, px + f[0] * o, py + f[1] * o, reach); R.shadowPass(casters, light, null, [0, 0, W, H]); }
+    if (!high && beacon && destXY && Math.hypot(destXY[0] - px, destXY[1] - py) > 120) visible.push(beacon); // the pole only guides from far off
     const aspect = W / H, fov = aspect < 1 ? 1.15 : 0.95;
-    R.render(visible, viewOf(eye, at, fov, aspect), light, SUN, W, H);
+    R.render(visible, viewOf(eye, at, fov, aspect, lift > 0.6 ? 6 : 0.3), light, SUN, W, H, reach);
     api.debug = { x: px, y: py, yaw, buildings: items.length, detailed: items.filter(i => i.near).length };
   }
 
@@ -282,7 +295,12 @@ export function startWalk(opts: WalkOptions) {
   stick.addEventListener('pointermove', e => { if (e.pointerId === stickId) moveStick(e); });
   stick.addEventListener('pointerup', stopStick); stick.addEventListener('pointercancel', stopStick);
   cv.addEventListener('pointerdown', e => { lookId = e.pointerId; lx = e.clientX; ly = e.clientY; cv.setPointerCapture(e.pointerId); });
-  cv.addEventListener('pointermove', e => { if (e.pointerId !== lookId) return; yaw += (e.clientX - lx) * 0.006; pitch = Math.max(-0.9, Math.min(0.7, pitch + (e.clientY - ly) * 0.004)); lx = e.clientX; ly = e.clientY; });
+  const zoom = (k: number) => { dist = Math.max(55, Math.min(330, dist * k)); };
+  const fingers = new Map<number, P2>(); let gap = 0; // two fingers move closer or further in the view from above
+  cv.addEventListener('pointerdown', e => fingers.set(e.pointerId, [e.clientX, e.clientY])); for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, e => { fingers.delete((e as PointerEvent).pointerId); gap = 0; });
+  cv.addEventListener('wheel', e => { if (sky) { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.001)); } }, { passive: false });
+  cv.addEventListener('pointermove', e => { if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [e.clientX, e.clientY]); if (sky && fingers.size === 2) { const [a, b] = [...fingers.values()], g = Math.hypot(a[0] - b[0], a[1] - b[1]); if (gap) zoom(gap / Math.max(1, g)); gap = g; lx = e.clientX; ly = e.clientY; return; }
+    if (e.pointerId !== lookId) return; yaw += (e.clientX - lx) * 0.006; if (sky) { tilt = Math.max(0.3, Math.min(1.35, tilt + (e.clientY - ly) * 0.004)); lx = e.clientX; ly = e.clientY; return; } pitch = Math.max(-0.9, Math.min(0.7, pitch + (e.clientY - ly) * 0.004)); lx = e.clientX; ly = e.clientY; });
   const endLook = () => { lookId = null; }; cv.addEventListener('pointerup', endLook); cv.addEventListener('pointercancel', endLook);
   runBtn.addEventListener('pointerdown', e => { e.preventDefault(); run = !run; runBtn.classList.toggle('on', run); });
   const fill = () => {
@@ -294,6 +312,8 @@ export function startWalk(opts: WalkOptions) {
   root.addEventListener('click', e => {
     const a = (e.target as HTMLElement).closest('button')?.dataset.a; if (!a) return;
     if (a === 'exit') stop();
+    else if (a === 'in' || a === 'out') zoom(a === 'in' ? 0.75 : 1.33);
+    else if (a === 'sky') setSky(!sky);
     else if (a === 'goto') { list.classList.add('open'); fill(); }
     else if (a === 'close') { list.classList.remove('open'); search.blur(); }
   });
@@ -303,11 +323,11 @@ export function startWalk(opts: WalkOptions) {
 
   function stop() {
     if (stopped) return; stopped = true; cancelAnimationFrame(raf); removeEventListener('keydown', kd); removeEventListener('keyup', ku);
-    try { clearWorld(); gl?.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* context already gone */ }
+    try { clearWorld(); scatter.destroy(); gl?.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* context already gone */ }
     root.remove(); opts.onExit();
   }
   const api = { stop, debug: null as any };
   if (!gl) { busy.textContent = 'This phone cannot show the walking view. Tap Exit.'; busy.style.pointerEvents = 'none'; }
-  else { R = new RealRenderer(gl); if (opts.quality !== undefined) R.quality = Math.min(R.quality, opts.quality); const img = new Image(); img.onload = () => { if (!stopped) R.setPhoto(img); }; img.src = SHEET_URL; raf = requestAnimationFrame(frame); void travel(dest); }
+  else { R = new RealRenderer(gl); scatter = new Scatter(R); if (opts.quality !== undefined) R.quality = Math.min(R.quality, opts.quality); const img = new Image(); img.onload = () => { if (!stopped) R.setPhoto(img); }; img.src = SHEET_URL; raf = requestAnimationFrame(frame); void travel(dest); }
   return api;
 }

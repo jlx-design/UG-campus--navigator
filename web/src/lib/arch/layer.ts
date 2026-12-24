@@ -15,7 +15,7 @@ interface B { key: string; outer: P2[]; holes: P2[][]; cx: number; cy: number; r
 
 export type WorldBuilding = B;
 export interface World {
-  buildings: B[]; roads: { cls: string; pts: P2[] }[]; places: { id: string; name: string; x: number; y: number }[]; directory: ArchPlace[];
+  buildings: B[]; roads: { cls: string; pts: P2[]; aisle?: boolean }[]; areas: { kind: 'wood' | 'pitch' | 'water'; ring: P2[] }[]; places: { id: string; name: string; x: number; y: number }[]; directory: ArchPlace[];
   toLocal: (lng: number, lat: number) => P2; detail: (b: B) => Mesh; signs: () => HTMLCanvasElement;
 }
 
@@ -119,10 +119,19 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
         const pts: P2[] = l.map((q: number[]) => toLocal(q[0], q[1]));
         if (pts.length < 2 || !pts.some(q => Math.hypot(q[0] - c[0], q[1] - c[1]) < range)) continue;
         const k = `${cls}|${Math.round(pts[0][0])},${Math.round(pts[0][1])},${Math.round(pts[pts.length - 1][0])},${Math.round(pts[pts.length - 1][1])}`;
-        if (!seen.has(k)) { seen.add(k); roads.push({ cls: cls === 'track' ? 'path' : cls, pts }); }
+        if (!seen.has(k)) { seen.add(k); roads.push({ cls: cls === 'track' ? 'path' : cls, pts, aisle: f.properties?.service === 'parking_aisle' }); }
       }
     }
     return roads;
+  }
+  /** Woods, sports pitches and water from the map. */
+  function readAreas(): World['areas'] {
+    const out: World['areas'] = [], seen = new Set<string>();
+    for (const [layer, pick] of [['landcover', (p: any) => (p.class === 'wood' ? 'wood' : null)], ['landuse', (p: any) => (p.class === 'pitch' ? 'pitch' : null)], ['water', () => 'water']] as [string, (p: any) => any][])
+      for (const f of map.querySourceFeatures('openmaptiles', { sourceLayer: layer }) || []) { const kind = pick(f.properties || {}); if (!kind) continue; const g = f.geometry;
+        for (const poly of g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []) { const ring: P2[] = poly[0].slice(0, -1).map((q: number[]) => toLocal(q[0], q[1])); if (ring.length < 3 || !ring.some(q => Math.hypot(q[0], q[1]) < 900)) continue;
+          const k = `${kind}${Math.round(ring[0][0])},${Math.round(ring[0][1])},${ring.length}`; if (!seen.has(k)) { seen.add(k); out.push({ kind, ring: area2(ring) < 0 ? ring.reverse() : ring }); } } }
+    return out;
   }
   const localPlaces = () => places.map(p => { const [x, y] = toLocal(p.lng, p.lat); return { id: p.id, name: p.name, x, y }; });
 
@@ -314,7 +323,7 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
     const far = (p: P2) => { let d = 1e9; for (const r of roads) if (r.cls !== 'path') for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); d = Math.min(d, Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t)); } return d; };
     for (const b of list) { const w = b.outer.map((p, i) => { const q = b.outer[(i + 1) % b.outer.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, n: P2 = [(q[1] - p[1]) / L, -(q[0] - p[0]) / L]; return { i, L, m: [(p[0] + q[0]) / 2 + n[0] * 4, (p[1] + q[1]) / 2 + n[1] * 4] as P2 }; }), long = Math.max(...w.map(x => x.L));
       if (Math.hypot(b.cx, b.cy) < 700) b.front = w.filter(x => x.L >= long * 0.55).map(x => ({ i: x.i, d: far(x.m) })).sort((x, y) => x.d - y.d)[0]?.i; }
-    return { buildings: list, roads, toLocal, detail: detailMesh, signs: () => signs!.canvas,
+    return { buildings: list, roads, areas: readAreas(), toLocal, detail: detailMesh, signs: () => signs!.canvas,
       places: localPlaces(),
       directory: [...places].sort((a, b) => a.name.localeCompare(b.name)) };
   }
