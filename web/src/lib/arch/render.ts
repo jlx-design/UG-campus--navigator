@@ -1,5 +1,5 @@
 // WebGL renderer for the architectural layer: procedural surface textures, sun shadows, glass reflections and signs.
-const NOISE = `
+export const NOISE = `
 float h1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
   return mix(mix(h1(i), h1(i+vec2(1,0)), f.x), mix(h1(i+vec2(0,1)), h1(i+vec2(1,1)), f.x), f.y); }
@@ -22,6 +22,11 @@ float shadowAt(float ndl){
   vec3 p = vL.xyz / vL.w * 0.5 + 0.5;
   if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return 1.0;
   float s = 0.0; float px = 1.0 / 2048.0; float bias = 0.0006 + 0.0025 * (1.0 - ndl);
+#ifdef REAL
+  vec2 g = p.xy * 2048.0 - 0.5, fr = fract(g), b = (floor(g) + 0.5) * px; bias += 0.0007; // smooth-edged: neighbours blended by distance
+  for (int x = -1; x <= 2; x++) for (int y = -1; y <= 2; y++) { float wx = x == -1 ? 1.0 - fr.x : x == 2 ? fr.x : 1.0, wy = y == -1 ? 1.0 - fr.y : y == 2 ? fr.y : 1.0; s += (p.z - bias > unpack(texture2D(uShadow, b + vec2(float(x), float(y)) * px))) ? 0.0 : wx * wy; }
+  return s / 9.0;
+#endif
   for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) s += (p.z - bias > unpack(texture2D(uShadow, p.xy + vec2(float(x), float(y)) * px * 1.2))) ? 0.0 : 1.0;
   return s / 9.0;
 }
@@ -61,8 +66,42 @@ void main() {
     vec2 d = abs(f) - vec2(0.2); float rr = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - 0.12;
     base *= (0.92 + 0.14 * h1(floor(g))) * (0.45 + 0.55 * joint) * (0.7 + 0.3 * smoothstep(0.008, 0.022, abs(rr))) * (0.97 + 0.05 * vn(wp * 9.0));
   } else if (mat == 11.0) { gloss = 0.25; }
+#ifdef REAL
+  float dn = distance(uEye, vW), close = clamp(1.0 - dn / 22.0, 0.0, 1.0);
+  if (mat == 5.0) base *= 1.0 + close * (0.75 * (vn(wp * 26.0 + vn(wp * 9.0) * 3.0) - 0.5) + 0.5 * (vn(wp * 71.0) - 0.5));
+  if (mat == 6.0) base = vCol.rgb * (0.9 + 0.14 * fbm(wp * 0.5) + close * 0.34 * (vn(wp * 85.0) - 0.5) + close * 0.16 * (vn(wp * 210.0) - 0.5));
+  else if (mat == 22.0) { // rough stone walling
+    vec2 q = vec2(abs(n.x) > abs(n.y) ? vW.y : vW.x, vW.z) * vec2(2.6, 3.4); if (abs(n.z) > 0.5) q = wp * 3.0; vec2 c = floor(q), f = fract(q); float a = 9.0, b = 9.0; vec2 id = c;
+    for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) { vec2 g = vec2(float(x), float(y)); vec2 o = g + vec2(h1(c + g), h1(c + g + 7.7)) - f; float e = dot(o, o); if (e < a) { b = a; a = e; id = c + g; } else if (e < b) b = e; }
+    base *= (0.62 + 0.85 * h1(id + 1.3)) * vec3(1.0, 0.92 + 0.16 * h1(id + 4.0), 0.85 + 0.25 * h1(id + 9.0)) * (0.35 + 0.65 * smoothstep(0.02, 0.12, sqrt(b) - sqrt(a)));
+  } else if (mat == 23.0) { // large worn paving slabs
+    vec2 q = wp / vec2(1.2, 0.9); q.x += 0.5 * mod(floor(q.y), 2.0); vec2 f = fract(q); float e = min(min(f.x, 1.0 - f.x) * 1.2, min(f.y, 1.0 - f.y) * 0.9); base *= (0.86 + 0.22 * h1(floor(q))) * (0.62 + 0.38 * smoothstep(0.004, 0.03, e)) * (0.82 + 0.3 * fbm(wp * 0.9));
+  }
+  if (mat == 2.0 || mat == 21.0) base *= 1.0 + close * 0.05 * (vn((vW.xy + vW.yx + vW.zz) * 60.0) - 0.5);
+  if (mat == 16.0) { // a spray of leaves on a card
+    if (distance(uEye, vW) < 4.0) discard;
+    vec2 q = vUV * 2.0; vec2 c = floor(q); vec2 f = fract(q) - 0.5; float a = h1(c + 3.0) * 6.283; f = mat2(cos(a), sin(a), -sin(a), cos(a)) * (f + (vec2(h1(c + 9.0), h1(c + 5.0)) - 0.5) * 0.18);
+    float e = f.x * f.x / 0.21 + f.y * f.y / (0.065 * (1.1 - f.x)); if (e > 1.0 && distance(uEye, vW) < 70.0) discard;
+    base *= (0.72 + 0.6 * h1(c + floor(vCol.r * 90.0))) * (0.86 + 0.14 * smoothstep(0.0, 0.05, abs(f.y)));
+  }
+#endif
   if (mat == 10.0) base = texture2D(uSigns, vUV).rgb;
-  if (mat == 15.0) base = texture2D(uPhoto, vUV).rgb * 1.12;
+#ifdef REAL
+  float d0 = length(uEye - vW); vec3 v0 = (uEye - vW) / d0; if (mat != 16.0 && mat != 7.0 && dot(n, v0) < 0.0) n = -n;
+  if (mat == 15.0) base = texture2D(uPhoto, vUV).rgb;
+  vec3 alb = pow(max(base, 0.0), vec3(2.2));
+  if (mat == 0.0 || mat == 2.0 || mat == 11.0 || mat == 10.0) alb *= 0.70; else if (mat == 3.0) alb = mix(alb, vec3(dot(alb, vec3(0.333))), 0.24) * vec3(0.88, 0.92, 0.90); else if (mat == 5.0) alb = mix(alb, vec3(dot(alb, vec3(0.333))), 0.10) * vec3(0.50, 0.50, 0.44); else if (mat == 6.0) alb *= 1.15; else if (mat == 4.0 || mat == 14.0 || mat == 12.0 || mat == 23.0) alb *= 0.62; else if (mat == 16.0 || mat == 7.0) alb *= 0.62;
+  float nl = dot(n, uSun); float leaf = (mat == 16.0 || mat == 7.0) ? 1.0 : 0.0; if (leaf > 0.5) nl = nl * 0.62 + 0.38;
+  float s0 = nl > 0.0 ? shadowAt(max(nl, 0.0)) : 0.0; if (leaf > 0.5) s0 = 0.25 + 0.75 * s0;
+  vec3 light = vec3(1.0, 0.92, 0.80) * 2.5 * max(nl, 0.0) * s0 + mix(vec3(0.44, 0.40, 0.32), vec3(0.40, 0.52, 0.70), 0.5 + 0.5 * n.z) * 1.08;
+  vec3 c0 = alb * light; float ndv = max(dot(n, v0), 0.0); vec3 hv = normalize(uSun + v0); float nh = max(dot(n, hv), 0.0);
+  if (mat == 1.0) { vec3 r = reflect(-v0, n); float fr = 0.05 + 0.95 * pow(1.0 - ndv, 5.0); vec3 e = r.z > 0.02 ? skyCol(r) + vec3(0.5) * smoothstep(0.55, 0.8, fbm(r.xy / (r.z + 0.2) + 2.0)) : vec3(0.22, 0.21, 0.17); c0 = alb * light * 0.35 + e * (fr + 0.07); if (r.z > 0.02) c0 += vec3(3.0, 2.7, 2.2) * pow(max(dot(r, uSun), 0.0), 400.0) * s0; }
+  if (gloss > 0.0) c0 += vec3(0.25) * pow(nh, 40.0) * s0;
+  c0 = mix(c0, vec3(0.50, 0.64, 0.84), clamp((d0 - 60.0) / uFogFar, 0.0, 0.6));
+  c0 *= 0.62; c0 = (c0 * (2.51 * c0 + 0.03)) / (c0 * (2.43 * c0 + 0.59) + 0.14);
+  gl_FragColor = vec4(pow(clamp(c0, 0.0, 1.0), vec3(0.4545)), 1.0); return;
+#endif
+  if (mat == 15.0) { gl_FragColor = vec4(min(texture2D(uPhoto, vUV).rgb * 1.06 + 0.01, 1.0), 1.0); return; } // the picture already carries its own light
   if (mat == 13.0) { float a = (1.0 - shadowAt(1.0)) * 0.3; gl_FragColor = vec4(0.0, 0.0, 0.0, a); return; } // ground shadow only
   float ndl = max(dot(n, uSun), 0.0); float sh = ndl > 0.0 ? shadowAt(ndl) : 1.0;
   float diff = max(dot(n, uSun), 0.0) * sh;
@@ -86,21 +125,21 @@ const SFS = `precision highp float;
 vec4 pack(float d){ vec4 e = vec4(1.0, 255.0, 65025.0, 16581375.0) * d; e = fract(e); e -= e.yzww * vec4(1.0/255.0, 1.0/255.0, 1.0/255.0, 0.0); return e; }
 void main(){ gl_FragColor = pack(gl_FragCoord.z); }`;
 
-function compile(gl: WebGLRenderingContext, vs: string, fs: string) {
+export function compile(gl: WebGLRenderingContext, vs: string, fs: string) {
   const sh = (t: number, src: string) => { const s = gl.createShader(t)!; gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) || 'shader'); return s; };
   const p = gl.createProgram()!; gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'link');
   return p;
 }
 
-export interface Scene { buf: WebGLBuffer; count: number; hi?: boolean }
+export interface Scene { buf: WebGLBuffer; count: number; hi?: boolean; cx?: number; cy?: number; r?: number }
 const STRIDE = 48;
 
 export class ArchRenderer {
   gl: WebGLRenderingContext; main: WebGLProgram; shadow: WebGLProgram; fbo: WebGLFramebuffer | null = null; shadowTex: WebGLTexture | null = null; signTex: WebGLTexture; photoTex: WebGLTexture; size = 2048;
   loc: Record<string, any> = {};
-  constructor(gl: WebGLRenderingContext) {
-    this.gl = gl; this.main = compile(gl, VS, FS); this.shadow = compile(gl, SVS, SFS);
+  constructor(gl: WebGLRenderingContext, fs = FS) {
+    this.gl = gl; this.main = compile(gl, VS, fs); this.shadow = compile(gl, SVS, SFS);
     for (const n of ['aPos', 'aNor', 'aCol', 'aUV']) this.loc[n] = gl.getAttribLocation(this.main, n);
     for (const n of ['uMatrix', 'uLight', 'uSun', 'uEye', 'uShadow', 'uSigns', 'uPhoto', 'uShadowOn', 'uFog', 'uFogFar', 'uHi', 'uDim']) this.loc[n] = gl.getUniformLocation(this.main, n);
     this.loc.sPos = gl.getAttribLocation(this.shadow, 'aPos'); this.loc.sLight = gl.getUniformLocation(this.shadow, 'uLight');

@@ -53,6 +53,16 @@ export function palm(m: Mesh, x: number, y: number, h: number, seed: number) {
   const lean = 0.06; let px = x, py = y;
   for (let i = 0; i < 6; i++) { const z = (i * h) / 6; m.cylinder([px, py, z], 0.22 - i * 0.015, h / 6 + 0.02, C('#8a7358'), 7); px += lean * Math.cos(seed); py += lean * Math.sin(seed); }
   const top: V3 = [px, py, h];
+  if (Mesh.leafy) { // feathered fronds: a curved stem with narrow leaflets hanging off both sides
+    for (let i = 0; i < 15; i++) {
+      const a = (i / 15) * Math.PI * 2 + seed, L = h * (0.36 + 0.06 * ((i * 7) % 3)), lift = 0.75 - 0.42 * (i % 3), d: P2 = [Math.cos(a), Math.sin(a)], s: P2 = [-d[1], d[0]];
+      const at = (t: number): V3 => [top[0] + d[0] * L * t * (1 - 0.1 * t), top[1] + d[1] * L * t * (1 - 0.1 * t), top[2] + L * (lift * t - 0.95 * t * t)];
+      for (let k = 1; k <= 16; k++) { const t = k / 16, p = at(t), q = at(t + 0.035), w = L * 0.24 * Math.sin(Math.PI * Math.min(0.96, 0.16 + 0.8 * t)), g = 0.72 + 0.5 * t;
+        for (const e of [-1, 1]) m.tri(p, q, [p[0] + s[0] * e * w + d[0] * w * 0.55, p[1] + s[1] * e * w + d[1] * w * 0.55, p[2] - w * 0.42], [COL.palm[0] * g, COL.palm[1] * g, COL.palm[2] * g], 7, [s[0] * e * 0.3, s[1] * e * 0.3, 0.9]);
+        const o = at(t - 1 / 16); m.quad([o[0] - s[0] * 0.03, o[1] - s[1] * 0.03, o[2]], [o[0] + s[0] * 0.03, o[1] + s[1] * 0.03, o[2]], [p[0] + s[0] * 0.02, p[1] + s[1] * 0.02, p[2]], [p[0] - s[0] * 0.02, p[1] - s[1] * 0.02, p[2]], C('#8a8f4a'), 0); }
+    }
+    return;
+  }
   for (let i = 0; i < 9; i++) {
     const a = (i / 9) * Math.PI * 2 + seed, L = h * 0.42, dir: P2 = [Math.cos(a), Math.sin(a)], side: P2 = [-dir[1], dir[0]];
     const p = (t: number, w: number): V3 => [top[0] + dir[0] * L * t + side[0] * w, top[1] + dir[1] * L * t + side[1] * w, top[2] + L * (0.25 * t - 0.75 * t * t)];

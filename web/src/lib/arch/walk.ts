@@ -1,24 +1,26 @@
-// Game-style walk through the campus: third- or first-person camera, joystick, drag to look, building collision,
+// Game-style walk through the campus, seen through the walker's own eyes: joystick, drag to look, building collision,
 // minimap and "go to" list. Scene is built from the same map outlines as the map layer; details are illustrative.
 import { Mesh, P2, V3, RGB } from './mesh';
 import { buildSimple, STYLES } from './building';
-import { ArchRenderer, Scene, sunMatrix } from './render';
+import { Scene, sunMatrix } from './render';
+import { RealRenderer, View } from './real';
 import { COL, polygon, topiary, shrub, palm, gardenBed } from './environment';
 import type { World, WorldBuilding } from './layer';
-import { PHOTO_HALL, PHOTO_URL, buildPhotoHall, frontEdge, rectangleAt } from './photo';
+import { LANDMARKS, Landmark, Pose, SHEET_URL, at, garden, getBytes, landmarkFor, placeModel, stand } from './models';
 
 export interface WalkOptions {
   load: (to?: { lat: number; lng: number }) => Promise<World>;
   destination?: { id: string; name: string; lat: number; lng: number } | null;
   onExit: () => void;
+  /** Fixes the drawing quality (0–2) instead of adapting to the phone. */
+  quality?: number;
 }
-interface Item { b: WorldBuilding; near?: Scene; far?: Scene }
+interface Site { l: Landmark; pose: Pose; data: ArrayBuffer }
+interface Item { b: WorldBuilding & { site?: Site; hidden?: boolean }; near?: Scene; far?: Scene }
 
-const SUN = (() => { const v = [0.55, -0.62, 0.72], l = Math.hypot(v[0], v[1], v[2]); return v.map(a => a / l); })();
-const SKY_LOW = [0.81, 0.88, 0.95];
+const SUN0 = (() => { const v = [0.55, -0.62, 0.72], l = Math.hypot(v[0], v[1], v[2]); return v.map(a => a / l); })();
 const CSS = `
 .wk{position:fixed;inset:0;z-index:10000;background:linear-gradient(#6f9fd6 0%,#cfe2f3 55%,#cfe2f3 100%);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;font-family:inherit;color:#111827;overflow:hidden}
-.wk .sky{position:absolute;left:0;right:0;top:0;height:62%;pointer-events:none;background-repeat:repeat-x;background-size:900px 100%;background-image:radial-gradient(ellipse 110px 26px at 14% 34%,#ffffffd9,#fff0 100%),radial-gradient(ellipse 70px 30px at 20% 31%,#ffffffcc,#fff0 100%),radial-gradient(ellipse 150px 20px at 58% 20%,#ffffffb3,#fff0 100%),radial-gradient(ellipse 90px 24px at 66% 23%,#ffffffa6,#fff0 100%),radial-gradient(ellipse 120px 18px at 88% 46%,#ffffffb3,#fff0 100%),radial-gradient(ellipse 60px 14px at 40% 52%,#ffffff99,#fff0 100%)}
 .wk canvas.wk-3d{position:absolute;inset:0;width:100%;height:100%;display:block}
 .wk button{font:inherit;font-weight:700;font-size:13px;border:0;border-radius:999px;background:#ffffffe6;color:#111827;padding:10px 14px;box-shadow:0 2px 10px #0003}
 .wk .top{position:absolute;left:12px;right:12px;top:calc(10px + env(safe-area-inset-top));display:flex;gap:8px;align-items:flex-start;justify-content:space-between;pointer-events:none}
@@ -42,11 +44,11 @@ const cross = (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b
 const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const unit = (a: number[]) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return a.map(v => v / l); };
 function mul4(a: number[], b: number[]) { const o = new Array(16).fill(0); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) o[j * 4 + i] += a[k * 4 + i] * b[j * 4 + k]; return o; }
-function viewProj(eye: number[], at: number[], fovY: number, aspect: number) {
+const NEAR = 0.3, FAR = 1600;
+function viewOf(eye: number[], at: number[], fovY: number, aspect: number): View {
   const z = unit([eye[0] - at[0], eye[1] - at[1], eye[2] - at[2]]), x = unit(cross([0, 0, 1], z)), y = cross(z, x);
-  const V = [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1];
-  const t = 1 / Math.tan(fovY / 2), n = 0.4, f = 1600;
-  return mul4([t / aspect, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, (2 * f * n) / (n - f), 0], V);
+  const V = [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1], t = 1 / Math.tan(fovY / 2);
+  return { matrix: mul4([t / aspect, 0, 0, 0, 0, t, 0, 0, 0, 0, (FAR + NEAR) / (NEAR - FAR), -1, 0, 0, (2 * FAR * NEAR) / (NEAR - FAR), 0], V), eye, right: x, up: y, fwd: z.map(v => -v), tan: 1 / t, aspect, near: NEAR, far: FAR };
 }
 const segDist = (x: number, y: number, a: P2, b: P2) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1))); return { d: Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t), x: a[0] + dx * t, y: a[1] + dy * t }; };
 const inRing = (x: number, y: number, r: P2[]) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[i], b = r[j]; if ((a[1] > y) !== (b[1] > y) && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
@@ -66,21 +68,20 @@ export function collide(x: number, y: number, list: WorldBuilding[], rad = 0.55)
 
 export function startWalk(opts: WalkOptions) {
   const root = document.createElement('div'); root.className = 'wk'; root.setAttribute('role', 'application'); root.setAttribute('aria-label', 'Walk the campus');
-  root.innerHTML = `<style>${CSS}</style><div class="sky"></div><canvas class="wk-3d"></canvas>
+  root.innerHTML = `<style>${CSS}</style><canvas class="wk-3d"></canvas>
     <div class="top"><canvas class="map" width="224" height="224" aria-label="Small map"></canvas>
-      <div class="col"><button data-a="exit">✕ Exit</button><button data-a="goto">Go to…</button><button data-a="view">First person</button></div></div>
+      <div class="col"><button data-a="exit">✕ Exit</button><button data-a="goto">Go to…</button></div></div>
     <div class="where" hidden></div><div class="stick" aria-label="Move"><div class="knob"></div></div><button class="run">Run</button>
     <div class="list"><input placeholder="Search a place" aria-label="Search a place"><div class="rows"></div><button data-a="close">Close</button></div>
     <div class="busy">Building the campus…</div>`;
   document.body.appendChild(root);
   const $ = <T extends HTMLElement>(s: string) => root.querySelector(s) as T;
-  const sky = $('.sky');
   const cv = $<HTMLCanvasElement>('.wk-3d'), mini = $<HTMLCanvasElement>('.map'), mc = mini.getContext('2d')!, where = $('.where'), knob = $('.knob'), stick = $('.stick'), runBtn = $('.run'), list = $('.list'), rows = $('.rows'), busy = $('.busy'), search = $<HTMLInputElement>('input');
-  const gl = cv.getContext('webgl', { antialias: true, alpha: true, preserveDrawingBuffer: false }) as WebGLRenderingContext | null;
+  const gl = (cv.getContext('webgl2', { antialias: false, alpha: false }) || cv.getContext('webgl', { antialias: true, alpha: false })) as WebGLRenderingContext | null;
 
-  let R: ArchRenderer, world: World | null = null, items: Item[] = [], statics: Scene[] = [], avatar: Scene | null = null, beacon: Scene | null = null;
-  let px = 0, py = 0, face = 0, yaw = 0, pitch = 0.22, first = false, run = false, phase = 0, moving = false;
-  let mx = 0, my = 0, stopped = false, raf = 0, last = 0, light: number[] = [], shadowX = 1e9, shadowY = 1e9, lodAt = 0, hudAt = 0, dest = opts.destination || null, destXY: P2 | null = null;
+  let R: RealRenderer, world: World | null = null, items: Item[] = [], statics: Scene[] = [], models = new Map<string, ArrayBuffer>(), SUN = SUN0, scale = 1.5, slow = 20, seenFrames = 0, prev = 0, beacon: Scene | null = null;
+  let px = 0, py = 0, face = 0, yaw = 0, pitch = 0, run = false, phase = 0, moving = false;
+  let mx = 0, my = 0, stopped = false, raf = 0, last = 0, light: number[] = [], shadowX = 1e9, shadowY = 1e9, shadowYaw = 0, lodAt = 0, hudAt = 0, dest = opts.destination || null, destXY: P2 | null = null;
   const keys = new Set<string>();
 
   const free = (s?: Scene | null) => { if (s) R.free(s); };
@@ -106,7 +107,7 @@ export function startWalk(opts: WalkOptions) {
     }
     if (m.data.length) statics.push(R.upload(m.data));
     // Trees and lamps beside the roads (decoration).
-    let t = new Mesh(); const taken = new Set<string>(); let count = 0;
+    Mesh.leafy = true; const cells = new Map<string, Mesh>(); const taken = new Set<string>(); let count = 0;
     const blocked = (x: number, y: number) => w.roads.some(r => r.pts.some((p, i) => i && segDist(x, y, r.pts[i - 1], p).d < (r.cls === 'path' ? 2.5 : 6))) || w.buildings.some(b => Math.abs(x - b.cx) < b.r + 4 && Math.abs(y - b.cy) < b.r + 4 && (inside(x, y, b) || inside(x + 3.5, y, b) || inside(x - 3.5, y, b) || inside(x, y + 3.5, b) || inside(x, y - 3.5, b)));
     for (const r of w.roads) if (r.cls !== 'path') for (let i = 0; i < r.pts.length - 1; i++) {
       const a = r.pts[i], b = r.pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1) continue; const u: P2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
@@ -114,17 +115,19 @@ export function startWalk(opts: WalkOptions) {
         const x = a[0] + u[0] * s - u[1] * side * 8.5, y = a[1] + u[1] * s + u[0] * side * 8.5, k = `${Math.round(x / 9)},${Math.round(y / 9)}`;
         if (count >= 500 || taken.has(k) || Math.hypot(x, y) > 600) continue; taken.add(k); if (blocked(x, y)) continue;
         const h = Math.abs(Math.round(x * 13 + y * 7)); count++;
+        const ck = `${Math.floor(x / 90)},${Math.floor(y / 90)}`; let t = cells.get(ck); if (!t) cells.set(ck, (t = new Mesh()));
         if (h % 9 === 0) { t.cylinder([x, y, 0], 0.1, 6, COL.lamp, 6, 11); t.box([x - 0.25, y - 0.2, 5.9], [1, 0, 0], [0, 1, 0], 0.7, 0.4, 0.2, COL.lamp, 11); continue; }
         if (h % 7 === 0) { palm(t, x, y, 6 + (h % 3), h % 11); continue; }
         const th = 5 + (h % 5), leaf = [COL.leafA, COL.leafB, COL.leafC][h % 3];
         t.cylinder([x, y, 0], 0.22, th * 0.48, COL.trunk, 6);
         t.blob([x, y, th * 0.68], th * 0.29, leaf, 7, h % 17, 1.1, 0.9, 1);
+        t.blob([x + th * 0.05, y + th * 0.04, th * 0.88], th * 0.2, leaf.map(v => v * 1.12) as RGB, 7, h % 13, 1, 0.85, 1);
         t.blob([x + th * 0.17, y - th * 0.1, th * 0.57], th * 0.2, leaf.map(v => v * 0.9) as RGB, 7, h % 23, 1, 0.9, 1);
         t.blob([x - th * 0.14, y + th * 0.13, th * 0.62], th * 0.2, leaf.map(v => v * 1.08) as RGB, 7, h % 29, 1, 0.9, 1);
-        if (t.vertexCount > 60000) { statics.push(R.upload(t.data)); t = new Mesh(); }
       }
     }
-    if (t.data.length) statics.push(R.upload(t.data));
+    for (const [k, t] of cells) { const [i, j] = k.split(',').map(Number), sc = R.upload(t.data); sc.cx = i * 90 + 45; sc.cy = j * 90 + 45; sc.r = 70; statics.push(sc); }
+    Mesh.leafy = false;
   }
 
   /** Paved forecourt, clipped conifers, flower beds and palms at the front of halls and the library (decoration). */
@@ -148,19 +151,18 @@ export function startWalk(opts: WalkOptions) {
     }
   }
 
-  /** Swap the hall we have a picture of for the picture-fronted version (placing it from its listing if the map has no usable outline). */
-  function photoHalls(w: World) {
-    const place = w.places.find(p => PHOTO_HALL.test(p.name)); const named = w.buildings.filter(b => b.name && PHOTO_HALL.test(b.name));
-    if (!place && !named.length) return;
-    const road = (p: P2) => { let best = { d: 1e9, x: p[0], y: p[1] - 1 }; for (const r of w.roads) for (let i = 1; i < r.pts.length; i++) { const s = segDist(p[0], p[1], r.pts[i - 1], r.pts[i]); if (s.d < best.d) best = s; } return best; };
-    let hall: { ring: P2[]; front: [P2, P2] } | null = null;
-    for (const b of named) { const f = !b.holes.length && frontEdge(b.outer, p => road(p).d); if (f) { hall = { ring: b.outer, front: f }; break; } }
-    if (!hall) { const at: P2 = place ? [place.x, place.y] : [named[0].cx, named[0].cy], s = road(at); hall = rectangleAt(at, [s.x, s.y]); }
-    const h = hall, cx = h.ring.reduce((a, p) => a + p[0], 0) / h.ring.length, cy = h.ring.reduce((a, p) => a + p[1], 0) / h.ring.length;
-    const r = Math.max(...h.ring.map(p => Math.hypot(p[0] - cx, p[1] - cy)));
-    const solid = { outer: h.ring, holes: [], cx, cy, r, levels: 4, kind: 'hall', name: named[0]?.name || place?.name, photo: h.front } as any as WorldBuilding;
-    const covered = (b: WorldBuilding) => (b.name && PHOTO_HALL.test(b.name)) || inRing(b.cx, b.cy, h.ring) || inRing(cx, cy, b.outer);
-    w.buildings = [...w.buildings.filter(b => !covered(b)), solid];
+  /** Swaps the buildings we have models of into the scene, on their map outline or else at their listed position. */
+  function landmarks(w: World) {
+    const road = (p: P2) => { let best = { d: 1e9, x: p[0], y: p[1] - 1 }; for (const r of w.roads) if (r.cls !== 'path') for (let i = 1; i < r.pts.length; i++) { const s = segDist(p[0], p[1], r.pts[i - 1], r.pts[i]); if (s.d < best.d) best = s; } return best; };
+    for (const l of LANDMARKS) {
+      const data = models.get(l.url), place = w.places.find(p => l.name.test(p.name)), named = w.buildings.filter(b => b.name && l.name.test(b.name)).sort((a, b) => b.area - a.area)[0] || (place && w.buildings.find(b => inside(place.x, place.y, b)));
+      if (!data || (!place && !named)) continue;
+      const c: P2 = named ? [named.cx, named.cy] : [place!.x, place!.y], to = l.faces ? w.toLocal(l.faces.lng, l.faces.lat) : ((q => [q.x, q.y]) as (q: { x: number; y: number }) => P2)(road(c)), k = l.away ? -1 : 1;
+      const pose = stand(l, c, [(to[0] - c[0]) * k, (to[1] - c[1]) * k], named?.outer);
+      const parts = l.solid.map(([s0, s1, o0, o1], i) => { const outer = [at(pose, s0, o1), at(pose, s1, o1), at(pose, s1, o0), at(pose, s0, o0)].reverse(), m = at(pose, (s0 + s1) / 2, (o0 + o1) / 2);
+        return { key: `${l.id}${i}`, outer, holes: [], cx: m[0], cy: m[1], r: Math.hypot(s1 - s0, o1 - o0) / 2, area: (s1 - s0) * (o1 - o0), levels: l.levels, kind: 'generic', seed: 1, name: place?.name || named?.name, ...(i ? { hidden: true } : { site: { l, pose, data } }) } as Item['b']; });
+      w.buildings = [...w.buildings.filter(b => b !== named && !parts.some(p => inRing(b.cx, b.cy, p.outer) || (b.area < 6000 && (inRing(p.cx, p.cy, b.outer) || b.outer.some(q => inRing(q[0], q[1], p.outer)) || p.outer.some(q => inRing(q[0], q[1], b.outer)))))), ...parts];
+    }
   }
 
   /** Detailed geometry for the closest buildings, simple walls and roofs for the rest (a few per call). */
@@ -170,24 +172,19 @@ export function startWalk(opts: WalkOptions) {
     const near = items.map(it => ({ it, d: Math.hypot(it.b.cx - px, it.b.cy - py) - it.b.r })).sort((a, b) => a.d - b.d);
     let verts = 0, built = false;
     for (const { it, d } of near) {
-      if (it.near && (d > 170 || verts + it.near.count > 900000)) { free(it.near); it.near = undefined; }
+      if (it.b.hidden) continue;
+      if (it.near && (d > (it.b.site ? 600 : 170) || verts + it.near.count > 900000)) { free(it.near); it.near = undefined; }
       if (it.near) { verts += it.near.count; continue; }
-      if (d < 120 && verts < 800000 && performance.now() - t0 < budgetMs) { const front = (it.b as any).photo as [P2, P2] | undefined; let m: Mesh; if (front) { m = new Mesh(); buildPhotoHall(m, it.b.outer, front); } else { m = world.detail(it.b); frontage(m, it.b, world); } if (m.data.length) { it.near = R.upload(m.data); verts += it.near.count; built = true; } }
-      if (!it.near && !it.far && d < 600) { const m = new Mesh(); buildSimple(m, it.b.outer, it.b.holes, it.b.levels, it.b.hero ? STYLES.hall : STYLES[it.b.kind]); it.far = R.upload(m.data); }
+      const site = it.b.site;
+      if (d < (site ? 560 : 120) && verts < 800000 && performance.now() - t0 < budgetMs) {
+        let data: Float32Array | number[]; Mesh.leafy = true;
+        if (site) { const g = new Mesh(); garden(g, site.l, site.pose); const a = placeModel(site.l, site.data, site.pose); data = new Float32Array(a.length + g.data.length); data.set(a); data.set(g.data, a.length); }
+        else { const m = world.detail(it.b); frontage(m, it.b, world); data = m.data; }
+        Mesh.leafy = false; if (data.length) { it.near = R.upload(data); verts += it.near.count; built = true; }
+      }
+      if (!site && !it.near && !it.far && d < 600) { const m = new Mesh(); buildSimple(m, it.b.outer, it.b.holes, it.b.levels, it.b.hero ? STYLES.hall : STYLES[it.b.kind]); it.far = R.upload(m.data); }
     }
     if (built) { R.setSigns(world.signs()); shadowX = 1e9; }
-  }
-
-  function person() {
-    const m = new Mesh(), f: V3 = [Math.sin(face), Math.cos(face), 0], s: V3 = [Math.cos(face), -Math.sin(face), 0];
-    const at = (side: number, fwd: number, z: number): V3 => [px + s[0] * side + f[0] * fwd, py + s[1] * side + f[1] * fwd, z];
-    const block = (side: number, fwd: number, z: number, w: number, d: number, h: number, c: RGB) => m.box(at(side - w / 2, fwd - d / 2, z), s, f, w, d, h, c, 0, true, true);
-    const swing = moving ? Math.sin(phase) * (run ? 0.42 : 0.28) : 0, skin: RGB = [0.45, 0.29, 0.2], shirt: RGB = [0.11, 0.31, 0.85], trousers: RGB = [0.13, 0.15, 0.2];
-    block(-0.13, swing * 0.6, 0.05, 0.19, 0.22, 0.82, trousers); block(0.13, -swing * 0.6, 0.05, 0.19, 0.22, 0.82, trousers);
-    block(0, 0, 0.87, 0.52, 0.28, 0.66, shirt); block(-0.34, -swing * 0.5, 0.9, 0.13, 0.14, 0.6, skin); block(0.34, swing * 0.5, 0.9, 0.13, 0.14, 0.6, skin);
-    block(0, -0.2, 0.98, 0.36, 0.16, 0.45, [0.72, 0.55, 0.13]);
-    m.blob([px, py, 1.72], 0.17, skin, 0, 1, 1, 1, 1); m.blob([px, py, 1.8], 0.175, [0.07, 0.05, 0.04], 0, 2, 1.02, 0.7, 1);
-    free(avatar); avatar = R.upload(m.data);
   }
 
   function setDestination(d: typeof dest) {
@@ -201,15 +198,21 @@ export function startWalk(opts: WalkOptions) {
     for (const r of w.roads) for (let i = 1; i < r.pts.length; i++) { const s = segDist(tx, ty, r.pts[i - 1], r.pts[i]); if ((!best || s.d < best.d) && !w.buildings.some(b => inside(s.x, s.y, b))) best = s; }
     if (best && best.d < 150) { px = best.x; py = best.y; } else { px = tx; py = ty; for (let k = 0; k < 200 && w.buildings.some(b => inside(px, py, b)); k++) py -= 2; }
     [px, py] = collide(px, py, w.buildings);
-    face = yaw = Math.hypot(tx - px, ty - py) > 2 ? Math.atan2(tx - px, ty - py) : 0; pitch = 0.22;
+    face = yaw = Math.hypot(tx - px, ty - py) > 2 ? Math.atan2(tx - px, ty - py) : 0; pitch = -0.08;
   }
 
   async function travel(to?: { id: string; name: string; lat: number; lng: number } | null) {
     busy.hidden = false; busy.style.display = 'flex'; busy.textContent = 'Building the campus…';
     try {
       const w = await opts.load(to || undefined); if (stopped) return;
-      clearWorld(); photoHalls(w); world = w; items = w.buildings.map(b => ({ b }));
-      buildGround(w); const t: P2 = to ? w.toLocal(to.lng, to.lat) : [0, 0]; spawn(w, t[0], t[1]); setDestination(dest);
+      const want = [...new Set(LANDMARKS.filter(l => w.places.some(p => l.name.test(p.name))).map(l => l.url))].filter(u => !models.has(u));
+      await Promise.all(want.map(u => getBytes(u).then(b => models.set(u, b)).catch(e => console.warn('walk mode: model', e)))); if (stopped) return;
+      clearWorld(); landmarks(w); world = w; items = w.buildings.map(b => ({ b }));
+      buildGround(w); const t: P2 = to ? w.toLocal(to.lng, to.lat) : [0, 0]; spawn(w, t[0], t[1]); setDestination(dest); SUN = SUN0;
+      // Arriving at a modelled building: stand before its entrance, with the sun on the front.
+      const l = to && landmarkFor(to.name), site = l && (w.buildings as Item['b'][]).find(b => b.site?.l === l)?.site;
+      if (l && site) { const { u, n } = site.pose; [px, py] = collide(...at(site.pose, l.door, l.stand), w.buildings); face = yaw = Math.atan2(-n[0], -n[1]); pitch = -0.13;
+        destXY = at(site.pose, l.door, 3); SUN = unit([-u[0] * 0.55 + n[0] * 0.6, -u[1] * 0.55 + n[1] * 0.6, 0.72]); }
       updateDetail(600); R.setSigns(w.signs()); shadowX = 1e9;
       if (!items.length) { busy.textContent = 'No buildings are mapped here yet. Tap Go to… or Exit.'; setTimeout(() => (busy.style.display = 'none'), 2500); }
       else busy.style.display = 'none';
@@ -239,7 +242,9 @@ export function startWalk(opts: WalkOptions) {
   function frame(t: number) {
     if (stopped) return; raf = requestAnimationFrame(frame);
     const dt = Math.min(0.05, (t - last) / 1000 || 0.016); last = t;
-    const dpr = Math.min(1.5, window.devicePixelRatio || 1), W = Math.round(root.clientWidth * dpr), H = Math.round(root.clientHeight * dpr);
+    // If the phone struggles, drop the corner shadows first, then the sharpness.
+    if (opts.quality === undefined && world && ++seenFrames > 40) { slow = slow * 0.95 + (t - prev) * 0.05; if (slow > 42 && seenFrames > 100) { seenFrames = 41; slow = 25; if (R.quality > 1) R.quality = 1; else if (scale > 1) scale = 1; } } prev = t;
+    const dpr = Math.min(scale, window.devicePixelRatio || 1), W = Math.round(root.clientWidth * dpr), H = Math.round(root.clientHeight * dpr);
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
     if (!world || !gl) return;
     // Movement, relative to where the camera looks.
@@ -253,29 +258,20 @@ export function startWalk(opts: WalkOptions) {
     }
     if (t - lodAt > 350) { lodAt = t; updateDetail(25); }
     if (t - hudAt > 120) { hudAt = t; hud(); drawMini(); }
-    // Camera: behind and above the walker, pulled in so it never sits inside a building.
-    const f = [Math.sin(yaw), Math.cos(yaw)], head = [px, py, 1.75];
-    let eye: number[], at: number[];
-    if (first) { eye = head; at = [px + f[0] * Math.cos(pitch) * 10, py + f[1] * Math.cos(pitch) * 10, 1.75 - Math.sin(pitch - 0.12) * 10]; }
-    else {
-      const want = 8.5; let dist = want;
-      for (let s = 0.6; s <= want; s += 0.4) { const x = px - f[0] * s * Math.cos(pitch), y = py - f[1] * s * Math.cos(pitch), z = 2.1 + Math.sin(pitch) * s; if (world.buildings.some(b => z < b.levels * 3.3 + 2 && inside(x, y, b))) { dist = Math.max(0.6, s - 0.5); break; } }
-      eye = [px - f[0] * dist * Math.cos(pitch), py - f[1] * dist * Math.cos(pitch), 2.1 + Math.sin(pitch) * dist]; at = [px + f[0] * 3, py + f[1] * 3, 2.1];
-    }
-    person();
-    const visible: Scene[] = [...statics], casters: Scene[] = statics.slice(1);
+    // Camera at eye height, with a slight step motion.
+    const f = [Math.sin(yaw), Math.cos(yaw)], z = 1.7 + (moving ? Math.abs(Math.sin(phase)) * (run ? 0.045 : 0.025) : 0);
+    const eye = [px, py, z], at = [px + f[0] * Math.cos(pitch) * 10, py + f[1] * Math.cos(pitch) * 10, z - Math.sin(pitch) * 10];
+    const seen = statics.filter(s => s.r === undefined || (Math.hypot(s.cx! - px, s.cy! - py) < 420 && (s.cx! - px) * f[0] + (s.cy! - py) * f[1] > -s.r - 12));
+    const visible: Scene[] = [...seen], casters: Scene[] = statics.filter(s => s.r !== undefined && Math.hypot(s.cx! - px, s.cy! - py) < 75 + s.r);
     for (const it of items) {
       const dx = it.b.cx - px, dy = it.b.cy - py, d = Math.hypot(dx, dy) - it.b.r, s = it.near || it.far; if (!s || d > 600) continue;
       if (d < 90) casters.push(s);
       if (d < 25 || dx * f[0] + dy * f[1] + it.b.r > -12) { s.hi = false; visible.push(s); }
     }
-    if (avatar && !first) { visible.push(avatar); casters.push(avatar); }
-    if (Math.hypot(px - shadowX, py - shadowY) > 6 || moving) { shadowX = px; shadowY = py; light = sunMatrix(SUN as any, px + f[0] * 20, py + f[1] * 20, 55); R.shadowPass(casters, light, null, [0, 0, W, H]); }
-    gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);
-    if (beacon) visible.push(beacon);
+    if (Math.hypot(px - shadowX, py - shadowY) > 6 || Math.abs(Math.atan2(Math.sin(yaw - shadowYaw), Math.cos(yaw - shadowYaw))) > 0.5) { shadowYaw = yaw; shadowX = px; shadowY = py; light = sunMatrix(SUN as any, px + f[0] * 20, py + f[1] * 20, 55); R.shadowPass(casters, light, null, [0, 0, W, H]); }
+    if (beacon && destXY && Math.hypot(destXY[0] - px, destXY[1] - py) > 120) visible.push(beacon); // the pole only guides from far off
     const aspect = W / H, fov = aspect < 1 ? 1.15 : 0.95;
-    R.draw(visible, viewProj(eye, at, fov, aspect), light, SUN, eye, SKY_LOW, 650, true, 1.07);
-    sky.style.backgroundPositionX = `${Math.round(-yaw * 260)}px`;
+    R.render(visible, viewOf(eye, at, fov, aspect), light, SUN, W, H);
     api.debug = { x: px, y: py, yaw, buildings: items.length, detailed: items.filter(i => i.near).length };
   }
 
@@ -287,7 +283,7 @@ export function startWalk(opts: WalkOptions) {
   stick.addEventListener('pointermove', e => { if (e.pointerId === stickId) moveStick(e); });
   stick.addEventListener('pointerup', stopStick); stick.addEventListener('pointercancel', stopStick);
   cv.addEventListener('pointerdown', e => { lookId = e.pointerId; lx = e.clientX; ly = e.clientY; cv.setPointerCapture(e.pointerId); });
-  cv.addEventListener('pointermove', e => { if (e.pointerId !== lookId) return; yaw += (e.clientX - lx) * 0.006; pitch = Math.max(first ? -0.5 : 0.02, Math.min(1.1, pitch + (e.clientY - ly) * 0.004)); lx = e.clientX; ly = e.clientY; });
+  cv.addEventListener('pointermove', e => { if (e.pointerId !== lookId) return; yaw += (e.clientX - lx) * 0.006; pitch = Math.max(-0.9, Math.min(0.7, pitch + (e.clientY - ly) * 0.004)); lx = e.clientX; ly = e.clientY; });
   const endLook = () => { lookId = null; }; cv.addEventListener('pointerup', endLook); cv.addEventListener('pointercancel', endLook);
   runBtn.addEventListener('pointerdown', e => { e.preventDefault(); run = !run; runBtn.classList.toggle('on', run); });
   const fill = () => {
@@ -301,7 +297,6 @@ export function startWalk(opts: WalkOptions) {
     if (a === 'exit') stop();
     else if (a === 'goto') { list.classList.add('open'); fill(); }
     else if (a === 'close') { list.classList.remove('open'); search.blur(); }
-    else if (a === 'view') { first = !first; pitch = first ? 0.05 : 0.22; (e.target as HTMLElement).textContent = first ? 'Third person' : 'First person'; }
   });
   const kd = (e: KeyboardEvent) => { if (e.key === 'Escape') return stop(); if (document.activeElement !== search) keys.add(e.key.toLowerCase()); };
   const ku = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
@@ -309,11 +304,11 @@ export function startWalk(opts: WalkOptions) {
 
   function stop() {
     if (stopped) return; stopped = true; cancelAnimationFrame(raf); removeEventListener('keydown', kd); removeEventListener('keyup', ku);
-    try { clearWorld(); free(avatar); gl?.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* context already gone */ }
+    try { clearWorld(); gl?.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* context already gone */ }
     root.remove(); opts.onExit();
   }
   const api = { stop, debug: null as any };
   if (!gl) { busy.textContent = 'This phone cannot show the walking view. Tap Exit.'; busy.style.pointerEvents = 'none'; }
-  else { R = new ArchRenderer(gl); const img = new Image(); img.onload = () => { if (!stopped) R.setPhoto(img); }; img.src = PHOTO_URL; raf = requestAnimationFrame(frame); void travel(dest); }
+  else { R = new RealRenderer(gl); if (opts.quality !== undefined) R.quality = Math.min(R.quality, opts.quality); const img = new Image(); img.onload = () => { if (!stopped) R.setPhoto(img); }; img.src = SHEET_URL; raf = requestAnimationFrame(frame); void travel(dest); }
   return api;
 }

@@ -15,10 +15,25 @@ export class Mesh {
     t(a, uv[0], uv[3]); t(b, uv[2], uv[3]); t(c, uv[2], uv[1]); t(a, uv[0], uv[3]); t(c, uv[2], uv[1]); t(d, uv[0], uv[1]); this.uv = [0, 0];
   }
   /** Lumpy sphere for foliage. */
+  static leafy = false; // walking mode: foliage is built from cards of leaves around a dark core
   blob(c: V3, r: number, col: RGB, mat = 7, seed = 1, sx = 1, sz = 1, level = 2) {
+    if (Mesh.leafy && mat === 7) return this.leaves(c, r, col, seed, sx, sz);
     const ico = icosphere(level);
     const f = (p: V3): V3 => { const k = 1 + 0.18 * Math.sin(p[0] * 5.1 + seed) * Math.sin(p[1] * 4.3 + seed * 1.7) + 0.1 * Math.sin(p[2] * 7.7 + seed * 2.3); return [c[0] + p[0] * r * k * sx, c[1] + p[1] * r * k * sx, c[2] + p[2] * r * k * sz]; };
     for (const [a, b, d] of ico.f) { const A = f(ico.v[a]), B = f(ico.v[b]), D = f(ico.v[d]); this.v(A, ico.v[a], col, mat); this.v(B, ico.v[b], col, mat); this.v(D, ico.v[d], col, mat); }
+  }
+  private leaves(c: V3, r: number, col: RGB, seed: number, sx: number, sz: number) {
+    Mesh.leafy = false; this.blob(c, r * 0.8, [col[0] * 0.5, col[1] * 0.5, col[2] * 0.5], 7, seed, sx, sz, 1); Mesh.leafy = true;
+    let q = Math.floor(seed * 7919 + c[0] * 131 + c[1] * 317 + c[2] * 53) | 1; const R = () => { q = Math.imul(q ^ (q >>> 15), 2246822519) ^ (q << 7); return ((q >>> 0) % 100003) / 100003; };
+    const size = 0.2 * r + 0.13, count = Math.round(Math.min(120, 46 + 30 * r));
+    for (let i = 0; i < count; i++) {
+      const z = 1 - (2 * (i + 0.5)) / count, a = i * 2.39996 + seed, k = Math.sqrt(1 - z * z), n: V3 = [Math.cos(a) * k, Math.sin(a) * k, z], e = 0.8 + 0.26 * R();
+      const o: V3 = [c[0] + n[0] * r * e * sx, c[1] + n[1] * r * e * sx, c[2] + n[2] * r * e * sz], j = norm([n[0] + (R() - 0.5) * 1.3, n[1] + (R() - 0.5) * 1.3, n[2] + (R() - 0.5) * 1.3]);
+      const t = norm(cross(j, Math.abs(j[2]) > 0.8 ? [1, 0, 0] : [0, 0, 1])), b = cross(j, t), g = 0.75 + 0.35 * (0.5 + 0.5 * z) + 0.2 * (R() - 0.5), w: RGB = [col[0] * g, col[1] * g, col[2] * g], u0 = Math.floor(R() * 40);
+      const P = (x: number, y: number) => { this.uv = [u0 + x, y]; this.v([o[0] + (t[0] * x + b[0] * y) * size, o[1] + (t[1] * x + b[1] * y) * size, o[2] + (t[2] * x + b[2] * y) * size], n, w, 16); };
+      P(-1, -1); P(1, -1); P(1, 1); P(-1, -1); P(1, 1); P(-1, 1);
+    }
+    this.uv = [0, 0];
   }
   tri(a: V3, b: V3, c: V3, col: RGB, shine = 0, n?: V3) {
     const nn = n || norm(cross(sub(b, a), sub(c, a)));

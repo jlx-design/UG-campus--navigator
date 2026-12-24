@@ -334,7 +334,7 @@ export function MapView({ visible, apiRef, filter, site }: { visible: boolean; a
     <div className="map-wrap" style={{ display: visible ? undefined : 'none' }} aria-hidden={!visible}>
       <div ref={el} className="map" role="application" aria-label="Campus map. Use the search box to find places." />
       {failed && <div className="map-banner" role="alert">{failed}</div>}
-      {PREVIEW && archReady > 0 && !navigating && <button type="button" className="walk-btn" onClick={() => void openWalk()}>Walk the campus</button>}
+      {archReady > 0 && !navigating && <button type="button" className="walk-btn" onClick={() => void openWalk()}>Walk the campus</button>}
       {PREVIEW && <div className="test-tag">{archFailed ? 'Test copy · new buildings failed to load' : 'Test copy · new 3D buildings'}</div>}
     </div>
   );
