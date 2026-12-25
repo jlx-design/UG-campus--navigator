@@ -156,12 +156,12 @@ const SFS = `precision highp float;
 vec4 pack(float d){ vec4 e = vec4(1.0, 255.0, 65025.0, 16581375.0) * d; e = fract(e); e -= e.yzww * vec4(1.0/255.0, 1.0/255.0, 1.0/255.0, 0.0); return e; }
 void main(){ gl_FragColor = pack(gl_FragCoord.z); }`;
 
-export function compile(gl: WebGLRenderingContext, vs: string, fs: string) {
-  const sh = (t: number, src: string) => { const s = gl.createShader(t)!; gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) || 'shader'); return s; };
-  const p = gl.createProgram()!; gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'link');
-  return p;
+/** Starts building a graphics program and returns the function that waits for it. Starting them all first lets the phone work on several at once. */
+export function begin(gl: WebGLRenderingContext, vs: string, fs: string): () => WebGLProgram {
+  const p = gl.createProgram()!, sh = [vs, fs].map((src, i) => { const s = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER)!; gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s); return s; }); gl.linkProgram(p);
+  return () => { if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(sh.map(s => gl.getShaderInfoLog(s) || '').join(' ').trim() || gl.getProgramInfoLog(p) || 'graphics program'); return p; };
 }
+export const compile = (gl: WebGLRenderingContext, vs: string, fs: string) => begin(gl, vs, fs)();
 
 export interface Scene { buf: WebGLBuffer; count: number; hi?: boolean; cx?: number; cy?: number; r?: number; /** Per-copy placement (x, y, scale, turn) and how many copies. */ inst?: WebGLBuffer; copies?: number; /** Too small to cast shadows. */ flat?: boolean }
 const STRIDE = 48;
@@ -170,7 +170,7 @@ export class ArchRenderer {
   gl: WebGLRenderingContext; main: WebGLProgram; shadow: WebGLProgram; fbo: WebGLFramebuffer | null = null; shadowTex: WebGLTexture | null = null; signTex: WebGLTexture; photoTex: WebGLTexture; size = 2048;
   loc: Record<string, any> = {}; bias = 0.00022;
   constructor(gl: WebGLRenderingContext, fs = FS, vs = VS, svs = SVS, sfs = SFS) {
-    this.gl = gl; this.main = compile(gl, vs, fs); this.shadow = compile(gl, svs, sfs); this.loc.aInst = gl.getAttribLocation(this.main, 'aInst'); this.loc.sInst = gl.getAttribLocation(this.shadow, 'aInst');
+    this.gl = gl; const m = begin(gl, vs, fs), sw = begin(gl, svs, sfs); this.main = m(); this.shadow = sw(); this.loc.aInst = gl.getAttribLocation(this.main, 'aInst'); this.loc.sInst = gl.getAttribLocation(this.shadow, 'aInst');
     for (const n of ['aPos', 'aNor', 'aCol', 'aUV']) this.loc[n] = gl.getAttribLocation(this.main, n);
     for (const n of ['uMatrix', 'uLight', 'uSun', 'uEye', 'uShadow', 'uSigns', 'uPhoto', 'uShadowOn', 'uFog', 'uFogFar', 'uHi', 'uDim', 'uBias']) this.loc[n] = gl.getUniformLocation(this.main, n);
     this.loc.sPos = gl.getAttribLocation(this.shadow, 'aPos'); this.loc.sLight = gl.getUniformLocation(this.shadow, 'uLight');

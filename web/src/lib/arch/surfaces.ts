@@ -4,12 +4,13 @@ export const LAYERS = 9;
 export interface Sheets { colour: TexImageSource[]; relief: TexImageSource[]; leaves: TexImageSource; size: number }
 const tag = typeof __ASSET_V__ === 'undefined' ? '' : `?v=${__ASSET_V__}`; // changes only when these files change, so phones keep them across app updates
 const picture = (url: string) => new Promise<HTMLImageElement>((ok, bad) => { const i = new Image(); i.decoding = 'async'; i.onload = () => { const done = () => ok(i); i.decode ? i.decode().then(done, done) : done(); }; i.onerror = () => bad(new Error(url)); i.src = url + tag; });
+const files = new Map<string, number>(), watch = new Set<(done: number, all: number) => void>();
 const kept = new Map<string, Promise<Sheets>>();
 /** The light set (about 0.4 MB) is enough to start; the full one sharpens close-up views once the walk is running. */
-export function loadSurfaces(full = false, tick?: () => void): Promise<Sheets> {
+export function loadSurfaces(full = false, tick?: (done: number, all: number) => void): Promise<Sheets> {
   const base = full ? './tex/' : './tex/sm/'; let p = kept.get(base);
-  if (!p) { p = (async () => { const all = (k: string) => Promise.all(Array.from({ length: LAYERS }, (_, i) => picture(`${base}${k}${i}.webp`))), [c, n, leaves] = await Promise.all([all('s'), all('n'), picture(`${base}leaves.webp`)]); return { colour: c, relief: n, leaves, size: c[0].naturalWidth }; })().catch(e => { kept.delete(base); throw e; }); kept.set(base, p); }
-  if (tick) p.then(tick, () => {}); return p;
+  if (!p) { let n0 = 0; const one = (u: string) => picture(u).then(i => { files.set(base, ++n0); watch.forEach(f => f(n0, 2 * LAYERS + 1)); return i; }); p = (async () => { const all = (k: string) => Promise.all(Array.from({ length: LAYERS }, (_, i) => one(`${base}${k}${i}.webp`))), [c, n, leaves] = await Promise.all([all('s'), all('n'), one(`${base}leaves.webp`)]); return { colour: c, relief: n, leaves, size: c[0].naturalWidth }; })().catch(e => { kept.delete(base); throw e; }); kept.set(base, p); }
+  if (tick) { watch.add(tick); tick(files.get(base) || 0, 2 * LAYERS + 1); const off = () => { watch.delete(tick); }; p.then(off, off); } return p;
 }
 /** The full set can be let go once it is on the graphics chip. */
 export const forgetFull = () => { kept.delete('./tex/'); };

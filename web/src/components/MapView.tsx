@@ -52,12 +52,15 @@ export function MapView({ visible, apiRef, filter, site }: { visible: boolean; a
   const arch = useRef<Arch | null>(null);
   const [archReady, setArchReady] = useState(0);
   const [archFailed, setArchFailed] = useState(false);
+  const [opening, setOpening] = useState(false), [walkError, setWalkError] = useState(false);
+  // Fetch the walk's code while the map is being looked at, so the button answers at once.
+  useEffect(() => { if (!archReady) return; const t = setTimeout(() => { void import('../lib/arch/walk').catch(() => { /* tried again on tap */ }); }, 1500); return () => clearTimeout(t); }, [archReady]);
   const walking = useRef<{ stop: () => void } | null>(null);
   useEffect(() => () => walking.current?.stop(), []);
   /** Game-style walk through the campus (test copy). Starts at the selected place, else where the map is. */
   const openWalk = async () => {
     const m = map.current, a = arch.current; if (!m || !a || walking.current) return;
-    const mod = await import('../lib/arch/walk'); if (walking.current) return;
+    setOpening(true); let mod: typeof import('../lib/arch/walk'); try { mod = await import('../lib/arch/walk'); } catch { setOpening(false); setWalkError(true); return; } setOpening(false); setWalkError(false); if (walking.current) return;
     const back = { center: m.getCenter(), zoom: m.getZoom(), bearing: m.getBearing(), pitch: m.getPitch() };
     const sel = selectedId && selectedId !== 'pin' ? byId.get(selectedId) : null;
     a.pause(true);
@@ -336,7 +339,7 @@ export function MapView({ visible, apiRef, filter, site }: { visible: boolean; a
     <div className="map-wrap" style={{ display: visible ? undefined : 'none' }} aria-hidden={!visible}>
       <div ref={el} className="map" role="application" aria-label="Campus map. Use the search box to find places." />
       {failed && <div className="map-banner" role="alert">{failed}</div>}
-      {archReady > 0 && !navigating && <button type="button" className="walk-btn" onClick={() => void openWalk()}>Walk the campus</button>}
+      {archReady > 0 && !navigating && <button type="button" className="walk-btn" onClick={() => void openWalk()}>{opening ? 'Opening…' : walkError ? 'No connection. Tap to try again' : 'Walk the campus'}</button>}
       {PREVIEW && <div className="test-tag">{archFailed ? 'Test copy · new buildings failed to load' : 'Test copy · new 3D buildings'}</div>}
     </div>
   );

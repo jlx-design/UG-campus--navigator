@@ -1,7 +1,7 @@
 // The campus look for WebGL 2 phones: drawn surface textures with relief, sun and sky light in linear colour, two ranges
 // of soft shadow, leaves that glow against the sun, haze, and water that mirrors the scene. `real.ts` stays as the plainer
 // version for older phones.
-import { ArchRenderer, NOISE, Scene, compile } from './render';
+import { ArchRenderer, NOISE, Scene, begin } from './render';
 import type { View } from './real';
 import { Sheets, Surfaces, uploadSurfaces } from './surfaces';
 
@@ -179,7 +179,7 @@ export class PbrRenderer extends Textured {
   quality = 2; private made = -1; time = 0; private climbs = new Float32Array(6);
   constructor(gl: WebGL2RenderingContext) {
     super(gl as unknown as WebGLRenderingContext, FS(true), VS, SHV, SHF(false)); const g = (this.g = gl), G = this.gl, F = FULL_VS('0.0');
-    this.P = { sky: compile(G, FULL_VS('0.99999'), SKY_FS), water: compile(G, VS, WATER_FS.replace('void main(){ vec2 uv', `${FS(true).match(/uniform sampler2DShadow uS0;[\s\S]*?return far; \}/)![0]}\nvoid main(){ vec2 uv`)), spray: compile(G, SPRAY_VS, SPRAY_FS), ao: compile(G, F, AO_FS), glow: compile(G, F, GLOW_FS), mix: compile(G, F, MIX_FS) };
+    const Q: Record<string, () => WebGLProgram> = { sky: begin(G, FULL_VS('0.99999'), SKY_FS), water: begin(G, VS, WATER_FS.replace('void main(){ vec2 uv', `${FS(true).match(/uniform sampler2DShadow uS0;[\s\S]*?return far; \}/)![0]}\nvoid main(){ vec2 uv`)), spray: begin(G, SPRAY_VS, SPRAY_FS), ao: begin(G, F, AO_FS), glow: begin(G, F, GLOW_FS), mix: begin(G, F, MIX_FS) }; for (const k in Q) this.P[k] = Q[k]();
     this.tri = g.createBuffer()!; g.bindBuffer(g.ARRAY_BUFFER, this.tri); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW);
     for (let i = 0; i < 2; i++) { const t = g.createTexture()!, f = g.createFramebuffer()!; g.bindTexture(g.TEXTURE_2D, t); g.texStorage2D(g.TEXTURE_2D, 1, g.DEPTH_COMPONENT24, 2048, 2048); for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE], [g.TEXTURE_COMPARE_MODE, g.COMPARE_REF_TO_TEXTURE], [g.TEXTURE_COMPARE_FUNC, g.LEQUAL]]) g.texParameteri(g.TEXTURE_2D, k, v); g.bindFramebuffer(g.FRAMEBUFFER, f); g.framebufferTexture2D(g.FRAMEBUFFER, g.DEPTH_ATTACHMENT, g.TEXTURE_2D, t, 0); g.drawBuffers([g.NONE]); this.sh.push({ f, t, m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }); } g.bindFramebuffer(g.FRAMEBUFFER, null);
   }

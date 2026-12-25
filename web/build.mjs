@@ -25,7 +25,7 @@ const assetV = assetHash.digest('hex').slice(0, 10);
 const result = await build({
   entryPoints: { app: join(root, 'src/main.tsx') },
   bundle: true, splitting: true, format: 'esm', outdir: dist, minify: true, sourcemap: false, target: ['es2020', 'safari15'],
-  jsx: 'automatic', define: { __ASSET_V__: JSON.stringify(assetV), __ARCH3D__: campus.id === 'ug' || process.env.PREVIEW ? 'true' : 'false', __PREVIEW__: process.env.PREVIEW ? 'true' : 'false', __UGNAV_CONFIG__: JSON.stringify(cfg), 'process.env.NODE_ENV': '"production"' },
+  jsx: 'automatic', define: { __BUILD_LABEL__: JSON.stringify(new Date().toLocaleString('en-GB', { timeZone: 'Africa/Accra', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })), __ASSET_V__: JSON.stringify(assetV), __ARCH3D__: campus.id === 'ug' || process.env.PREVIEW ? 'true' : 'false', __PREVIEW__: process.env.PREVIEW ? 'true' : 'false', __UGNAV_CONFIG__: JSON.stringify(cfg), 'process.env.NODE_ENV': '"production"' },
   nodePaths: [process.env.NODE_PATH_EXTRA || '/opt/npm-tools/node_modules'],
   entryNames: '[name]', chunkNames: 'chunks/[name]-[hash]', metafile: true, logLevel: 'warning',
 });

@@ -47,7 +47,8 @@ const CSS = `
 .wk .list input{font:inherit;font-size:16px;padding:10px 12px;border:1px solid #d1d5db;border-radius:12px;user-select:text;-webkit-user-select:text}
 .wk .list .rows{overflow:auto;flex:1;touch-action:pan-y}
 .wk .list .rows button{display:block;width:100%;text-align:left;box-shadow:none;background:none;border-radius:8px;border-bottom:1px solid #eee;font-weight:600}
-.wk .busy{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#cfe2f3;font-weight:700;z-index:2}
+.wk .facts{position:absolute;left:0;right:0;bottom:calc(4px + env(safe-area-inset-bottom));text-align:center;font-size:11px;line-height:1.35;color:#0b1b33;padding:0 12px;z-index:3;pointer-events:none;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff;transition:opacity .6s}
+.wk .busy{white-space:pre-line;text-align:center;padding:0 24px;position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#cfe2f3;font-weight:700;z-index:2}
 `;
 
 const cross = (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -77,6 +78,7 @@ export function collide(x: number, y: number, list: WorldBuilding[], rad = 0.55)
 }
 
 const COURT = 'balme-courtyard'; // a stop inside the library's garden court
+declare const __BUILD_LABEL__: string;
 export function startWalk(opts: WalkOptions) {
   const root = document.createElement('div'); root.className = 'wk'; root.setAttribute('role', 'application'); root.setAttribute('aria-label', 'Walk the campus');
   root.innerHTML = `<style>${CSS}</style><canvas class="wk-3d"></canvas>
@@ -84,7 +86,7 @@ export function startWalk(opts: WalkOptions) {
       <div class="col"><button data-a="exit">✕ Exit</button><button data-a="goto">Go to…</button></div></div>
     <div class="where" hidden></div><div class="stick" aria-label="Move"><div class="knob"></div></div><button class="run">Run</button><button class="court" data-a="court" hidden></button>
     <div class="list"><input placeholder="Search a place" aria-label="Search a place"><div class="rows"></div><button data-a="close">Close</button></div>
-    <div class="busy">Building the campus…</div>`;
+    <div class="busy">Building the campus…</div><div class="facts"></div>`;
   document.body.appendChild(root);
   const $ = <T extends HTMLElement>(s: string) => root.querySelector(s) as T;
   const cv = $<HTMLCanvasElement>('.wk-3d'), mini = $<HTMLCanvasElement>('.map'), mc = mini.getContext('2d')!, where = $('.where'), knob = $('.knob'), stick = $('.stick'), runBtn = $('.run'), courtBtn = $('.court'), list = $('.list'), rows = $('.rows'), busy = $('.busy'), search = $<HTMLInputElement>('input');
@@ -244,7 +246,7 @@ export function startWalk(opts: WalkOptions) {
           destXY = [c[0] + n[0] * 2, c[1] + n[1] * 2]; } }
       updateDetail(600); R.setSigns(w.signs()); shadowX = 1e9;
       if (!items.length) { busy.textContent = 'No buildings are mapped here yet. Tap Go to… or Exit.'; setTimeout(() => (busy.style.display = 'none'), 2500); }
-      else busy.style.display = 'none';
+      else { stamp('built'); report(); if (!opened) requestAnimationFrame(() => requestAnimationFrame(() => { busy.style.display = 'none'; opened = performance.now(); stamp('ready'); report(); setTimeout(() => (facts.style.opacity = '0'), 40000); })); else busy.style.display = 'none'; }
     } catch (e) { console.warn('walk mode', e); busy.textContent = 'Could not load this area. Check your connection, then tap Exit.'; busy.style.pointerEvents = 'none'; } finally { clearTimeout(wait); }
   }
 
@@ -354,6 +356,11 @@ export function startWalk(opts: WalkOptions) {
   addEventListener('keydown', kd); addEventListener('keyup', ku);
 
   let first: Promise<World> | null = null;
+  // What was loaded and how long each step took, shown under the picture for a while: one screenshot tells what a phone is doing.
+  const born = performance.now(), took: Record<string, number> = {}, facts = root.querySelector('.facts') as HTMLElement; let why = '', opened = 0;
+  const secs = (t: number) => ((t - born) / 1000).toFixed(1), stamp = (k: string) => { if (!(k in took)) took[k] = performance.now(); };
+  function report() { const l = Object.entries(took).map(([k, t]) => `${k} ${secs(t)}s`).join(' · '); facts.textContent = `Version ${typeof __BUILD_LABEL__ === 'undefined' ? 'test' : __BUILD_LABEL__} · ${fine ? 'full graphics' : R ? `simple graphics${why ? ` (${why.slice(0, 90)})` : ''}` : 'starting'}${l ? ` · ${l}` : ''}`; }
+  const step = (t: string) => { if (busy.style.display !== 'none') busy.textContent = t; report(); };
   /** Once the walk is running, brings in the full-size surfaces bit by bit (not on data saver or small-memory phones). */
   async function sharpen() {
     const f = fine, c = (navigator as any).connection; if (!f || c?.saveData || /2g|3g/.test(c?.effectiveType || '') || ((navigator as any).deviceMemory || 8) <= 3) return;
@@ -368,10 +375,10 @@ export function startWalk(opts: WalkOptions) {
   }
   const api = { stop, debug: null as any, jump(x: number, y: number, a: number, p = -0.05) { px = x; py = y; face = yaw = a; pitch = p; shadowX = 1e9; }, get hill() { return hill; } }; // used by the tests
   if (!gl) { busy.textContent = 'This phone cannot show the walking view. Tap Exit.'; busy.style.pointerEvents = 'none'; }
-  else void (async () => { before = Mesh.sheet; first = opts.load(dest || undefined); first.catch(() => {}); // the map data comes in while the surfaces download
+  else void (async () => { before = Mesh.sheet; report(); first = opts.load(dest || undefined); first.then(() => { stamp('map'); report(); }, () => {}); // the map data comes in while the surfaces download
     let sheets: Sheets | null = null; const g2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext ? gl : null; busy.style.display = 'flex';
-    if (g2) try { sheets = await loadSurfaces(); } catch (e) { console.warn('walk mode: surfaces', e); } if (stopped) return;
-    if (g2 && sheets) try { fine = new PbrRenderer(g2); fine.setSurfaces(sheets); Mesh.sheet = ball; } catch (e) { console.warn('walk mode: plainer drawing', e); fine = null; } if (!fine) Mesh.sheet = null;
-    R = fine || new RealRenderer(gl); scatter = new Scatter(R); if (opts.quality !== undefined) R.quality = Math.min(R.quality, opts.quality); const img = new Image(); img.onload = () => { if (!stopped) R.setPhoto(img); }; img.src = SHEET_URL; raf = requestAnimationFrame(frame); await travel(dest); void sharpen(); })();
+    if (g2) try { sheets = await loadSurfaces(false, (d, n) => step(`Downloading surfaces\n${d} of ${n}`)); stamp('files'); } catch (e) { why = 'files'; console.warn('walk mode: surfaces', e); } else why = 'no WebGL 2'; step('Preparing the graphics…'); await new Promise(r => setTimeout(r, 30)); if (stopped) return;
+    if (g2 && sheets) try { fine = new PbrRenderer(g2); fine.setSurfaces(sheets); Mesh.sheet = ball; } catch (e) { why = String((e as any)?.message || e); console.warn('walk mode: plainer drawing', e); fine = null; } if (!fine) Mesh.sheet = null;
+    R = fine || new RealRenderer(gl); stamp('graphics'); scatter = new Scatter(R); if (opts.quality !== undefined) R.quality = Math.min(R.quality, opts.quality); const img = new Image(); img.onload = () => { if (!stopped) R.setPhoto(img); }; img.src = SHEET_URL; raf = requestAnimationFrame(frame); await travel(dest); void sharpen(); })();
   return api;
 }
