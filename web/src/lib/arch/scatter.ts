@@ -4,10 +4,10 @@ import { Mesh, P2, RGB, V3 } from './mesh';
 import { COL, croton, hedge, royalPalm, shadeTree } from './environment';
 import type { ArchRenderer, Scene } from './render';
 import type { World } from './layer';
-import { SPECS, palmTree, tree } from './flora';
+import { SPECS, ashoka, palmTree, pine, tree } from './flora';
 import { TREES, TreeKind, campusTree, kindFor } from './trees';
 
-type Kind = TreeKind | 'shade0' | 'shade1' | 'shade2' | 'palm' | 'croton' | 'hedge' | 'lamp' | 'car0' | 'car1' | 'car2' | 'car3' | 'car4' | 'grass0' | 'grass1';
+type Kind = TreeKind | 'ashoka' | 'pine' | 'shade0' | 'shade1' | 'shade2' | 'palm' | 'croton' | 'hedge' | 'lamp' | 'car0' | 'car1' | 'car2' | 'car3' | 'car4' | 'grass0' | 'grass1';
 interface Spot { k: Kind; x: number; y: number; s: number; a: number }
 const CARS: RGB[] = [[0.84, 0.84, 0.83], [0.62, 0.64, 0.67], [0.1, 0.11, 0.13], [0.55, 0.09, 0.08], [0.14, 0.22, 0.42]];
 
@@ -43,7 +43,10 @@ function tuft(m: Mesh, seed: number) {
 function shape(k: Kind, lod: number, form = 0): Mesh { const near = lod > 0;
   const m = new Mesh(), was = Mesh.leafy; Mesh.leafy = near;
   if (k in TREES) campusTree(m, k as TreeKind, near, form, lod < 0);
-  else if (Mesh.sheet && k.startsWith('shade')) tree(m, 0, 0, SPECS.broad, Number(k[5]) * 5 + form * 3, near, 0, lod < 0);
+  else if (Mesh.sheet && k === 'ashoka') ashoka(m, 0, 0, 7.5, form * 5 + 1, near);
+  else if (Mesh.sheet && k === 'pine') pine(m, 0, 0, 9, form * 5 + 2, near);
+  else if (k === 'ashoka' || k === 'pine') m.blob([0, 0, 3.6], 1.5, [0.27, 0.42, 0.18], 7, 1, 0.8, 2.2, 1);
+  else if (Mesh.sheet && k.startsWith('shade')) tree(m, 0, 0, SPECS[(['broad', 'mango', 'neem'] as const)[Number(k[5]) % 3]], Number(k[5]) * 5 + form * 3, near, 0, lod < 0);
   else if (Mesh.sheet && k === 'palm') palmTree(m, 0, 0, 11, form * 2 + 1, near, true, 0, lod < 0);
   else if (k.startsWith('shade')) shadeTree(m, 0, 0, 10, Number(k[5]) + 3);
   else if (k === 'palm') royalPalm(m, 0, 0, 11, 1);
@@ -75,7 +78,7 @@ export class Scatter {
     }
     if (far === this.reach && Math.hypot(x - this.ax, y - this.ay) < 12) return false;
     this.reach = far; this.ax = x; this.ay = y; const lists = new Map<string, number[]>();
-    for (const s of this.spots) { const d = Math.hypot(s.x - x, s.y - y); if (d > far) continue; const key = (Mesh.sheet && (s.k in TREES || /shade|palm/.test(s.k)) ? `${s.k}#${Math.abs(Math.round(s.x * 3.1 + s.y * 1.7)) % 3}` : s.k) + (d < (near && s.k in TREES ? near + 35 : near) && !/car|lamp/.test(s.k) ? '+' : Mesh.sheet && near && d > 140 && (s.k in TREES || /shade|palm/.test(s.k)) ? '-' : ''); let l = lists.get(key); if (!l) lists.set(key, (l = [])); l.push(s.x, s.y, s.s, s.a); }
+    for (const s of this.spots) { const d = Math.hypot(s.x - x, s.y - y); if (d > far) continue; const key = (Mesh.sheet && (s.k in TREES || /shade|palm|ashoka|pine/.test(s.k)) ? `${s.k}#${Math.abs(Math.round(s.x * 3.1 + s.y * 1.7)) % 3}` : s.k) + (d < (near && s.k in TREES ? near + 12 : near) && !/car|lamp/.test(s.k) ? '+' : Mesh.sheet && near && d > 140 && (s.k in TREES || /shade|palm|ashoka|pine/.test(s.k)) ? '-' : ''); let l = lists.get(key); if (!l) lists.set(key, (l = [])); l.push(s.x, s.y, s.s, s.a); }
     this.lists = [...lists]; this.rest = this.lists.map(([k, l]) => this.fill(k, l)); this.scenes = [...this.rest, ...this.lawn]; return true;
   }
   private eyeAt = [1e9, 0, 0, 0]; private seenRest: Scene[] = []; private seenOf: Scene[] | null = null;
@@ -137,7 +140,8 @@ export function plant(w: Pick<World, 'roads'>, ground: (x: number, y: number) =>
     const x = I * G - ox, y = J * G - oy; seed(I * 31, J * 57);
     const X = x + R() * 7, Y = y + R() * 7, g = ground(X, Y), h = R(); if (g > 1 || Math.hypot(X, Y) > 600) continue; if (g === 0 && (ground(X + 3, Y) > 1 || ground(X - 3, Y) > 1)) continue;
     const clump = noise((X + ox) * 0.021 + 5, (Y + oy) * 0.021), dens = g === 1 ? 0.72 : clump > 0.6 ? 0.55 : clump > 0.45 ? 0.1 : 0.02; if (h > dens) continue;
-    spare.push({ k: R() < 0.05 ? 'palm' : (`shade${Math.floor(R() * 2.99)}` as Kind), x: X, y: Y, s: 0.6 + R() * 0.6, a: R() * 6.28 });
+    { const p = R(); if (p > 0.95) { spare.push({ k: p > 0.985 ? 'pine' : 'ashoka', x: X, y: Y, s: 0.75 + R() * 0.45, a: R() * 6.28 }); continue; } }
+    spare.push({ k: R() < 0.05 ? 'palm' : (`shade${Math.floor(R() * 2.99)}` as Kind), x: X, y: Y, s: 0.55 + Math.pow(R(), 1.4) * 0.85, a: R() * 6.28 });
   }
   spare.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y)); return out.concat(spare.slice(0, most));
 }

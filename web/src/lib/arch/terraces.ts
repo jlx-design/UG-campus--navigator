@@ -52,10 +52,14 @@ export function fountain(m: Mesh, c: P2, R: number, rnd: () => number, b = 0.06)
   ringOf(190, 0.89, 3.0, 0.3, 0.46, 0.03); ringOf(420, 1.76, 1.98, 0.34, 0.53, 0.034);
   for (let j = 0; j < 8; j++) { const a = (j / 8) * 6.28318 + 0.39, d = R - 0.75 * k; drops(m, 38, rnd, () => { const T = 0.86, v = (d - 1.95) / T, w = 0.06 * (rnd() - 0.5); return { p: [c[0] + Math.cos(a) * d, c[1] + Math.sin(a) * d, b + 0.6], v: [-Math.cos(a) * v + w, -Math.sin(a) * v + w, 4.9 * T * (0.97 + 0.05 * rnd())], life: T, size: 0.03 }; }); }
 }
-/** Lamp on a post. */
+/** Campus lamps, after photographs: a concrete post with a wide saucer top, or a white globe on a short stem for walls. */
 export function lantern(m: Mesh, x: number, y: number, z: number, h = 3) {
-  const I: RGB = [0.13, 0.15, 0.14], c: P2 = [x, y]; lathe(m, c, [[0.13, z], [0.13, z + 0.1], [0.08, z + 0.2], [0.045, z + 0.5], [0.04, z + h - 0.45], [0.09, z + h - 0.42], [0.05, z + h - 0.36], [0.12, z + h - 0.3]], I, 11, 8); lathe(m, c, [[0.12, z + h - 0.3], [0.17, z + h - 0.02]], [0.95, 0.9, 0.78], 0, 6); lathe(m, c, [[0.17, z + h - 0.02], [0.21, z + h], [0.06, z + h + 0.12], [0.02, z + h + 0.22], [0, z + h + 0.22]], I, 11, 6);
+  const c: P2 = [x, y], S = Mesh.sheet ? 31 : 0, P: RGB = [0.7, 0.68, 0.63], G: RGB = [0.94, 0.94, 0.9];
+  if (h < 2.4) { lathe(m, c, [[0.09, z], [0.09, z + 0.05], [0.035, z + 0.08], [0.035, z + 0.42], [0.09, z + 0.45]], [0.2, 0.21, 0.21], 11, 10); const R = 0.17, o = z + 0.6; lathe(m, c, Array.from({ length: 9 }, (_, i) => { const a = -1.35 + (i / 8) * 2.92; return [Math.max(0, Math.cos(a) * R), o + Math.sin(a) * R] as P2; }), G, 0, 14); return; }
+  const H = Math.max(h, 4.2); lathe(m, c, [[0.13, z], [0.125, z + H * 0.55], [0.14, z + H * 0.56], [0.14, z + H * 0.58], [0.1, z + H * 0.59], [0.085, z + H - 0.22], [0.13, z + H - 0.2], [0.13, z + H - 0.1]], P, S, 12); lathe(m, c, [[0.12, z + H - 0.1], [0.5, z + H - 0.02], [0.56, z + H + 0.03]], G, 0, 20); lathe(m, c, [[0.56, z + H + 0.03], [0.55, z + H + 0.06], [0.3, z + H + 0.13], [0.06, z + H + 0.17], [0, z + H + 0.17]], [0.6, 0.58, 0.54], S, 20);
 }
+/** Black litter bin on a post, as beside the Great Hall path. */
+export function bin(m: Mesh, x: number, y: number, z = 0) { const B: RGB = [0.055, 0.058, 0.06], c: P2 = [x, y]; lathe(m, c, [[0.17, z + 0.12], [0.24, z + 0.82], [0.27, z + 0.83], [0.27, z + 0.88], [0.22, z + 0.89], [0.21, z + 0.6]], B, 17, 16); lathe(m, c, [[0.26, z + 0.98], [0.25, z + 1.03], [0.16, z + 1.13], [0, z + 1.16]], B, 17, 16); for (const s of [-0.22, 0.22]) m.box([x + s - 0.02, y - 0.02, z], [1, 0, 0], [0, 1, 0], 0.04, 0.04, 1.0, B, 17); }
 
 export function garden(m: Mesh, g: Garden, H: number, lift: (x: number) => number) {
   let q0 = 90173; const R = () => ((q0 = (q0 * 16807) % 2147483647) / 2147483647), z = zone(g), w = wide(g), W = g.W, S = Mesh.sheet ? 31 : 0, fine = !!Mesh.sheet, rise = H / (N + 1), run = runOf(rise, z.d), steps = stepsIn(rise);

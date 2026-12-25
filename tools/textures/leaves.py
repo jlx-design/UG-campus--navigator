@@ -46,12 +46,28 @@ def simple(L, W, col, per=2, shape=.9, young=None):
             x, y, q = pts[j]
             for e in range(per): c = jit(col if young is None or j < 12 else young); s.leaf(x, y, q + (1 if (j + e) % 2 else -1) * g(.35, 1.15), L * g(.75, 1.1) * (1.1 - .3 * j / 14), W * g(.85, 1.1), c * sh, shape, g(-.4, .4))
     return f
+def airy(L, W, col, young, reach=236, mains=11, shoots=9, per=4, hang=0., shape=.9, dens=1.0):
+    """Tree foliage: fine branching twigs with many small leaves and real gaps between them, back to front."""
+    def f(s):
+        tw = []
+        for i in range(mains):
+            a = -np.pi / 2 + (i / (mains - 1) - .5) * 4.3 + g(-.2, .2); R = reach * g(.72, 1.0); x, y = 256, 300; b = g(-.5, .5); q0 = (x, y, a)
+            for j in range(shoots):
+                t = (j + 1) / shoots; q = a + b * t; nx, ny = x + np.cos(q) * R / shoots, y + np.sin(q) * R / shoots; tw.append((x, y, nx, ny, q, t, 1.6 - t)); x, y = nx, ny
+                e = q + (1 if j % 2 else -1) * g(.5, 1.1); l = R * g(.16, .30) * (1.15 - .5 * t); tw.append((x, y, x + np.cos(e) * l, y + np.sin(e) * l + hang * 10, e, t, .8))
+        r.shuffle(tw)
+        for k, (x0, y0, x1, y1, q, t, w) in enumerate(tw):
+            sh = .50 + .62 * k / len(tw); s.line([(x0, y0), (x1, y1)], A((.30, .25, .18)) * sh, w)
+            for i in range(max(1, int(per * dens * g(.7, 1.4)))):
+                u = g(.1, 1.05); px, py = x0 + (x1 - x0) * u, y0 + (y1 - y0) * u; e = q + (1 if i % 2 else -1) * g(.35, 1.25); ln = L * g(.7, 1.15)
+                if 18 < px + np.cos(e) * ln < 494 and 18 < py + np.sin(e) * ln + hang * 6 < 494: s.leaf(px, py, e + hang * .3 * np.cos(e), ln, W * g(.8, 1.15), jit(young if g(0, 1) < .12 + .2 * t else col, .22, .08) * sh, shape, g(-.35, .35))
+    return f
 cells = []
 def new(): c = Cell(); cells.append(c); return c
-s = new(); twigs(s, 9, 440, pinnate(5, 46, 17, (.17, .285, .095)), pad=104)
-s = new(); twigs(s, 9, 440, simple(82, 33, (.215, .36, .11), 3, .85, (.33, .46, .15)))
-s = new(); twigs(s, 9, 430, pinnate(9, 21, 8, (.29, .42, .135), 1, .3), pad=92)
-s = new(); twigs(s, 9, 440, simple(66, 24, (.34, .47, .16), 3, .8, (.47, .57, .22)))
+s = new(); airy(34, 12, (.155, .265, .085), (.24, .36, .11), per=7)(s)
+s = new(); airy(38, 17, (.20, .335, .10), (.31, .44, .14), per=5)(s)
+s = new(); airy(17, 6, (.27, .395, .125), (.36, .48, .16), per=15, mains=12, shoots=11)(s)
+s = new(); airy(34, 13, (.30, .43, .145), (.44, .55, .21), per=6)(s)
 def blooms(s, n, fn, box=(60, 450, 40, 330)):
     k = 0
     for _ in range(n * 40):

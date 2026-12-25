@@ -45,7 +45,7 @@ void main() { lean();
     ${cascade ? `alpha = clamp((a - 0.45) / max(fwidth(a), 0.001) + 0.5, 0.0, 1.0); alpha *= smoothstep(0.7, 1.5, d0); if (alpha < 0.05) discard;` : `if (a < 0.45) discard;`}
     alb = t.rgb * vCol.rgb; leaf = 1.0; rough = 0.55;
   } else if (mat == 7.0 || mat == 16.0) { if (d0 < 3.0) discard; vec3 w = vW + 0.35 * vec3(vn(vW.yz * 2.0), vn(vW.zx * 2.0), vn(vW.xy * 2.0)); float a = vn(w.xy * 2.3 + w.z * 1.9) * 0.6 + vn(w.yz * 5.1 - w.x * 3.3) * 0.4; alb *= (0.4 + 0.9 * smoothstep(0.22, 0.85, a)) * 0.62; leaf = 1.0; }
-  else if (mat == 26.0) { alb *= vec3(0.62, 0.66, 0.42) * (0.75 + 0.5 * vn(wp * 1.3)); leaf = 0.7; }
+  else if (mat == 26.0) { alb *= mix(vec3(0.60, 0.63, 0.40), vec3(0.95, 0.76, 0.46), 0.8 * smoothstep(0.42, 0.74, fbm(wp * 0.05 + 3.0) + 0.3 * (fbm(wp * 0.31) - 0.5))) * (0.75 + 0.5 * vn(wp * 1.3)); leaf = 0.7; }
   else if (mat == 10.0) { alb = lin(texture(uSigns, vUV).rgb) * 0.75; rough = 0.4; }
   else if (mat == 15.0) alb = lin(texture(uPhoto, vUV).rgb) * 0.8;
   else if (mat == 1.0) { rough = 0.05; spec = 0.05; }
@@ -54,26 +54,34 @@ void main() { lean();
   else { // solid surfaces: which texture, how large, how much of its own colour
     float layer = -1.0, sz = 1.0, own = 1.0, k = 1.0; vec3 ref = vec3(0.5); bool up = abs(n.z) > 0.62;
     vec3 T = up ? vec3(1.0, 0.0, 0.0) : normalize(cross(vec3(0.0, 0.0, 1.0), n)); vec3 B = up ? vec3(0.0, 1.0, 0.0) : cross(n, T); vec2 q = up ? wp : vec2(dot(vW, T), vW.z); vec2 mul = vec2(1.0);
-    if (mat == 22.0 || mat == 28.0) { layer = 0.0; sz = 2.7; ref = vec3(0.235, 0.128, 0.068); own = 0.55; rough = 0.92; }
+    if (mat == 22.0 || mat == 28.0) { layer = 0.0; sz = 2.1; ref = vec3(0.329, 0.160, 0.057); own = 0.12; rough = 0.92; }
     else if (mat == 23.0 || mat == 12.0) { layer = 1.0; sz = mat == 12.0 ? 2.0 : 2.6; ref = vec3(0.275, 0.215, 0.15); own = 0.6; rough = 0.74; }
     else if (mat == 2.0 || mat == 21.0 || mat == 25.0) { layer = 2.0; sz = 3.1; ref = vec3(0.79, 0.76, 0.70); own = 0.9; rough = 0.88; }
     else if (mat == 3.0) { layer = 3.0; T = normalize(cross(vec3(0.0, 0.0, 1.0), n) + vec3(1e-5)); B = cross(n, T); q = vec2(dot(vW, T), dot(vW, B)); sz = 1.76; mul = vec2(1.0, 0.667); ref = vec3(0.21, 0.058, 0.026); own = 0.35; rough = 0.82; }
     else if (mat == 5.0) { layer = 4.0; sz = 2.4; own = 0.45; ref = vec3(0.18, 0.26, 0.05); rough = 0.95; }
     else if (mat == 6.0) { layer = 5.0; sz = 2.6; own = 0.4; ref = vec3(0.15); rough = 0.9; }
-    else if (mat == 30.0) { layer = 6.0; q = vUV; sz = 1.0; own = 0.7; ref = vec3(0.16, 0.115, 0.075); T = normalize(cross(vec3(0.0, 0.0, 1.0), n) + vec3(1e-4)); B = cross(n, T); rough = 0.95; }
+    else if (mat == 30.0) { layer = 6.0; q = vUV; sz = 1.0; own = 0.7; ref = vec3(0.213, 0.170, 0.115); T = normalize(cross(vec3(0.0, 0.0, 1.0), n) + vec3(1e-4)); B = cross(n, T); rough = 0.95; }
     else if (mat == 31.0) { layer = 7.0; sz = 1.7; if (!up) q = vec2(abs(n.x) > abs(n.y) ? vW.y : vW.x, vW.z); own = 0.75; ref = vec3(0.42, 0.37, 0.29); rough = 0.8; }
     else if (mat == 8.0) { layer = 8.0; sz = 1.7; own = 0.2; rough = 0.95; }
+    else if (mat == 32.0) { layer = 8.0; sz = 1.5; own = 0.0; rough = 0.95; }
+    else if (mat == 33.0) { alb *= 0.72; alpha = clamp(smoothstep(0.30, 0.52, 0.55 * vn(wp * 11.0) + 0.6 * fbm(wp * 1.3)) + 0.25, 0.0, 1.0); if (alpha < 0.3) discard; }
     else if (mat == 9.0) { layer = 5.0; sz = 0.9; own = 1.0; ref = vec3(0.045); rough = 0.9; }
     else if (mat == 0.0) { layer = 7.0; sz = 1.3; if (!up) q = vec2(abs(n.x) > abs(n.y) ? vW.y : vW.x, vW.z); own = 1.0; ref = vec3(0.42, 0.37, 0.29); k = 0.5; rough = 0.7; }
     if (layer >= 0.0 && uTex > 0.5) {
-      vec2 g = vec2(q.x, -q.y) / sz * mul, gx = dFdx(g), gy = dFdy(g); if (layer < 1.5) g.x += floor(h1(vec2(floor(g.y), layer + 3.0)) * 64.0) / 64.0;
-      vec3 t = textureGrad(uSurf, vec3(g, layer), gx, gy).rgb; vec3 b = textureGrad(uBump, vec3(g, layer), gx, gy).rgb; float far = smoothstep(18.0, 70.0, d0); if (layer < 1.5) { t = max(t, ref * (layer < 0.5 ? 0.42 : 0.50)); b.z = mix(b.z, 1.0, 0.45); } if (layer == 0.0) t = mix(t, vec3(dot(t, vec3(0.35, 0.45, 0.2))) * vec3(1.12, 0.98, 0.84), 0.28);
-      if (mat == 5.0) { vec2 g2 = mat2(0.8, 0.6, -0.6, 0.8) * g * 0.31; vec3 t2 = texture(uSurf, vec3(g2, layer)).rgb; t = mix(t, t2 * 1.05, 0.38 + 0.3 * far); float m = fbm(wp * 0.05 + 3.0), m2 = fbm(wp * 0.31); t *= 0.72 + 0.62 * m2; t = mix(t, t * vec3(1.75, 1.32, 0.95), 0.75 * smoothstep(0.48, 0.80, m + 0.3 * (m2 - 0.5))); t = mix(t, vec3(0.19, 0.115, 0.06) * (0.6 + 0.8 * m2), 0.75 * smoothstep(0.80, 0.95, m + 0.4 * (vn(wp * 0.8) - 0.4))); }
-      else if (mat == 6.0) t *= 0.86 + 0.32 * fbm(wp * 0.23); else if (layer < 1.5) { t *= 0.78 + 0.44 * fbm(q * 0.27 + 5.0); }
+      vec2 g = vec2(q.x, -q.y) / sz * mul, gx = dFdx(g), gy = dFdy(g); if (layer == 1.0) g.x += floor(h1(vec2(floor(g.y), layer + 3.0)) * 64.0) / 64.0;
+      vec3 t = textureGrad(uSurf, vec3(g, layer), gx, gy).rgb; vec3 b = textureGrad(uBump, vec3(g, layer), gx, gy).rgb; float far = smoothstep(18.0, 70.0, d0); if (layer < 1.5) { t = max(t, ref * (layer < 0.5 ? 0.42 : 0.50)); b.z = mix(b.z, 1.0, 0.45); } if (layer == 0.0) t = mix(t, vec3(dot(t, vec3(0.35, 0.45, 0.2))) * vec3(1.12, 0.98, 0.84), 0.22) * 1.08;
+      if (layer == 2.0) t = mix(ref * 1.02, t, 0.5);
+      if (mat == 5.0) { vec2 g2 = mat2(0.8, 0.6, -0.6, 0.8) * g * 0.31; vec3 t2 = texture(uSurf, vec3(g2, layer)).rgb; t = mix(t, t2 * 1.05, 0.38 + 0.3 * far); float m = fbm(wp * 0.05 + 3.0), m2 = fbm(wp * 0.31); t *= 0.72 + 0.62 * m2; t = mix(t, t * vec3(1.9, 1.36, 1.0), 0.85 * smoothstep(0.42, 0.74, m + 0.3 * (m2 - 0.5))); t = mix(t, vec3(0.19, 0.115, 0.06) * (0.6 + 0.8 * m2), 0.8 * smoothstep(0.74, 0.92, m + 0.4 * (vn(wp * 0.8) - 0.4))); }
+      else if (mat == 6.0) { t *= 0.86 + 0.32 * fbm(wp * 0.23);
+        if (vUV.y > 2.5) { float a = abs(vUV.y - 4.0), side = step(4.0, vUV.y), cell = floor(vUV.x / 7.0 + side * 37.0), f = fract(vUV.x / 7.0), pick = h1(vec2(cell, 7.0)); // worn lanes, a dusty edge, old repairs
+          t *= 1.0 - 0.17 * (smoothstep(0.16, 0.0, abs(a - 0.27)) + smoothstep(0.16, 0.0, abs(a - 0.72))); t *= 1.0 + 0.16 * smoothstep(0.10, 0.0, abs(a - 0.5));
+          float e = pick * 0.25, box = step(0.88, pick) * smoothstep(e, e + 0.01, f) * smoothstep(0.55 + e, 0.54 + e, f) * smoothstep(0.15, 0.17, a) * smoothstep(0.86, 0.84, a); t *= 1.0 - 0.34 * box;
+          t = mix(t, vec3(0.25, 0.155, 0.095) * (0.7 + 0.6 * vn(wp * 7.0)), 0.75 * smoothstep(0.80, 1.02, a + 0.22 * (fbm(wp * 0.8) - 0.5) + 0.1 * (vn(wp * 5.0) - 0.5))); } } else if (layer < 1.5) { t *= 0.78 + 0.44 * fbm(q * 0.27 + 5.0); }
       else if (layer == 7.0) t = mix(ref, t, k) * (0.86 + 0.28 * fbm(q * 0.6));
-      vec3 tint = clamp(alb / ref, vec3(0.0), vec3(3.2)); alb = t * mix(vec3(1.0), tint, own); if (mat == 23.0 || mat == 12.0) alb *= 1.12;
+      if (mat == 32.0) { t = mix(t * 1.75, vec3(0.27, 0.165, 0.10) * (0.65 + 0.7 * fbm(wp * 2.1)), 0.35 + 0.4 * fbm(wp * 0.7)); alpha = clamp(smoothstep(1.0, 0.48, vUV.x + 0.75 * (fbm(wp * 0.8) - 0.5) + 0.5 * (vn(wp * 5.0) - 0.5)) * 1.15, 0.0, 1.0); if (alpha < 0.06) discard; }
+      vec3 tint = clamp(alb / ref, vec3(0.0), vec3(3.2)); alb = t * mix(vec3(1.0), tint, own); if (mat == 23.0 || mat == 12.0) alb *= 1.12; if (layer == 2.0) alb *= 1.10;
       vec2 nx = (b.xy * 2.0 - 1.0) * (mat == 0.0 ? 0.6 : 1.0) * (1.0 - 0.65 * far); n = normalize(T * nx.x + B * nx.y + n * sqrt(max(1.0 - dot(nx, nx), 0.05))); ao = mix(b.z, 1.0, 0.45 * far); ao = mix(1.0, ao, k);
-      if (!up && (layer == 0.0 || layer == 2.0 || layer == 7.0)) { float s = q.x, low = smoothstep(0.75, 0.0, vW.z + 0.35 * vn(vec2(s * 1.9, 2.0))); if (layer == 2.0) { alb = mix(alb, alb * vec3(0.66, 0.47, 0.32), 0.62 * low); float run = smoothstep(0.62, 0.95, vn(vec2(s * 2.6, vW.z * 0.12))) * smoothstep(0.35, 0.7, vn(vec2(s * 9.0, vW.z * 0.35))); alb *= 1.0 - 0.20 * run; alb *= 0.92 + 0.13 * fbm(vec2(s, vW.z) * 0.7); } else alb = mix(alb, alb * vec3(0.62, 0.68, 0.46), 0.6 * low); }
+      if (!up && (layer == 0.0 || layer == 2.0 || layer == 7.0)) { float s = q.x, low = smoothstep(0.75, 0.0, vW.z + 0.35 * vn(vec2(s * 1.9, 2.0))); if (layer == 2.0) { alb = mix(alb, alb * vec3(0.72, 0.56, 0.42), 0.42 * low); float run = smoothstep(0.62, 0.95, vn(vec2(s * 2.6, vW.z * 0.12))) * smoothstep(0.35, 0.7, vn(vec2(s * 9.0, vW.z * 0.35))); alb *= 1.0 - 0.20 * run; alb *= 0.92 + 0.13 * fbm(vec2(s, vW.z) * 0.7); } else alb = mix(alb, alb * vec3(0.62, 0.68, 0.46), 0.6 * low); }
       if (mat == 25.0) { float w = fract(q.x / 2.9); alb = mix(vec3(0.045, 0.028, 0.02), alb, step(0.42, w)); }
     }
     if (mat == 24.0) { float g = fract(vW.z * 9.0), nr = clamp(1.0 - d0 / 60.0, 0.0, 1.0); alb *= mix(0.8, 0.45 + 0.75 * smoothstep(0.0, 0.55, g), nr) * (0.8 + 0.4 * h1(floor(vec2(dot(vW, T) * 0.7, vW.z * 9.0)))); n = normalize(n + vec3(0.0, 0.0, 0.8 - 1.1 * g) * nr); ao = mix(1.0, 0.45 + 0.55 * smoothstep(0.0, 0.3, g), nr); rough = 0.62; }
@@ -83,7 +91,7 @@ void main() { lean();
   }
   if (leaf < 0.5 && dot(n, v) < 0.0 && dot(N0, v) < 0.0) n = -n;
   float raw = dot(n, uSun), nl = leaf > 0.5 ? max(raw * 0.6 + 0.4, 0.0) : max(raw, 0.0), sh = nl > 0.0 ? shadowAt(max(raw, 0.0), leaf > 0.5 ? uSun : N0 * sign(dot(N0, v) + 1e-3)) : 0.0;
-  vec3 sun = vec3(1.0, 0.905, 0.76) * 3.35, sky = mix(vec3(0.42, 0.34, 0.23), vec3(0.50, 0.63, 0.86), 0.5 + 0.5 * n.z) * 0.98; if (leaf > 0.5) { sh = 0.16 + 0.84 * sh; sky *= vec3(0.98, 1.0, 0.72); }
+  vec3 sun = vec3(1.0, 0.905, 0.76) * 3.35, sky = mix(vec3(0.42, 0.34, 0.23), vec3(0.50, 0.63, 0.86), 0.5 + 0.5 * n.z) * 0.98; if (leaf > 0.5) { sh = 0.16 + 0.84 * sh; sky *= vec3(1.22, 1.28, 0.88); }
   vec3 c = alb * (sun * nl * sh * mix(1.0, ao, 0.35) + sky * ao);
   if (leaf > 0.5) c += alb * vec3(1.25, 1.35, 0.45) * sun * 0.42 * pow(max(dot(-v, uSun), 0.0), 2.5) * sh * leaf; // light through the leaf
   vec3 h = normalize(uSun + v), r = reflect(-v, n); float nh = max(dot(n, h), 0.0), nv = max(dot(n, v), 0.02), a2 = max(pow(rough, 4.0), 1e-4), den = nh * nh * (a2 - 1.0) + 1.0, F = spec + (1.0 - spec) * pow(1.0 - max(dot(h, v), 0.0), 5.0), vis = 0.25 / mix(nl * nv, 1.0, 0.25 + 0.5 * rough);

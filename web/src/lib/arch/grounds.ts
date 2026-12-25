@@ -3,7 +3,7 @@
 // outline and keep clear of roads and other buildings; the planting itself is representative, not surveyed.
 import { Mesh, P2, RGB, V3 } from './mesh';
 import { CELL, SPECS, ball, bush, clump, palmTree, tree } from './flora';
-import { lantern, lathe } from './terraces';
+import { bin, lantern, lathe } from './terraces';
 
 export type On = (s: number, d: number) => P2;
 export const WALL: RGB = [0.62, 0.49, 0.35], CAP: RGB = [0.8, 0.76, 0.68], SOIL: RGB = [0.3, 0.2, 0.13], WALK: RGB = [0.76, 0.69, 0.59], BAND: RGB = [0.56, 0.47, 0.4];
@@ -53,6 +53,7 @@ export function forecourt(m: Mesh, at: On, o: { left: number; right: number; hal
     if (depth >= 9) { const c0 = 4.9 + po, c1 = w - 2.2; if (c1 - c0 > 1.5) k.clipped(e * (pw + 0.72), c0, e * (pw + 0.72), c1, 0.3); }
     const mids = e * (pw + Math.min(6.2, (far - pw) * 0.42)), md = 2 + (w - 2) * 0.48; if (ok(mids, md, 2)) k.grow(mids, md, (['frangi', 'broad', 'palm', 'frangi'] as const)[(o.seed + (e > 0 ? 1 : 0)) & 3], [5, 7.5, 7, 4.6][(o.seed + (e > 0 ? 1 : 0)) & 3]);
     if (far > 17 && ok(e * (far - 2.5), md, 2.4)) k.grow(e * (far - 2.5), md - 0.6, o.seed % 2 ? 'broad' : 'palm', o.seed % 2 ? 8.4 : 8);
+    if (e > 0 && depth >= 6 && ok(pw + 0.75, 3.4 + po, 0)) { const p = at(-(pw + 0.8), Math.min(depth - 1.8, 5.6 + po)); bin(m, p[0], p[1]); }
     if (depth >= 11 && ok(e * (pw + 2), md, 0)) k.bench(e * (pw + 1.75), md + 2.2 > w - 2.4 ? md : md + 1.6);
   }
   return k;

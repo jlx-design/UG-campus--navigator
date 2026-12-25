@@ -41,15 +41,26 @@ def courses(rows, wmin, wmax, seed, joint, wob, merge=0.0):
         idm[row] = (n + k)[row]; d[row] = c[row]; n += len(ws)
     return idm, d - joint, n
 
-# 0 ── Legon stone walling: warm laterite and buff blocks, rough faces, sandy mortar
-idm, d, n = courses(10, 0.075, 0.19, 11, 4.5, 16); r = np.random.default_rng(5)
-pal = np.array([[.58, .44, .32], [.51, .37, .27], [.63, .51, .38], [.45, .33, .25], [.56, .46, .36], [.57, .40, .28], [.50, .425, .345], [.66, .55, .42]], np.float32)
-c = pal[r.integers(0, len(pal), n)] * r.uniform(0.82, 1.12, (n, 1)).astype(np.float32); st = c[idm]; fine = noise(48, 21, 4, 0.62); mid = noise(14, 22, 5); big = noise(5, 23, 4)
-tilt = (r.uniform(-1, 1, n)[idm] * (np.mgrid[0:S, 0:S][1] % 97 / 97 - .5) * 0.12).astype(np.float32); lvl = r.uniform(0.62, 1.0, n).astype(np.float32)[idm]
-body = ss(-1, 11, d); h = body * (lvl * 0.72 + 0.26 * mid + 0.13 * fine + blur(tilt, 6)); chips = ss(0.70, 0.80, noise(30, 24, 3)); h -= 0.12 * chips * body
-veins = np.abs(noise(9, 25, 4) - 0.5); col = st * (0.74 + 0.36 * mid + 0.22 * (fine - 0.5))[..., None]; col = mix(col, col * np.array([0.72, 0.62, 0.55], np.float32), ss(0.016, 0.0, veins) * 0.4)
-col = mix(col, rgb(.66, .55, .40) * (0.8 + 0.3 * fine)[..., None], ss(0.66, 0.86, big) * 0.35); mort = rgb(.60, .53, .44) * (0.62 + 0.45 * fine)[..., None]; col = mix(mort, col, ss(-2, 4, d)); col = mix(col, rgb(.21, .22, .15), ss(0.62, 0.9, noise(7, 26, 5)) * (1 - 0.6 * body) * 0.55)
-save(0, col, np.clip(h, 0, 1.2), 0.020)
+# 0 ── Legon stone facing: angular honey, ochre and rust flagstones set on edge like crazy paving, dark recessed joints
+def crazy(n, seed, wob):
+    """Irregular angular stones that tile: stone number and distance to the nearest joint in pixels."""
+    r = np.random.default_rng(seed); g = int(round(n ** .5)); P = np.array([[(x + .5 + r.uniform(-.42, .42)) / g, (y + .5 + r.uniform(-.42, .42)) / g] for y in range(g) for x in range(g)], np.float32) * S; w = r.uniform(-1, 1, len(P)) * (S / g) ** 2 * .16
+    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32); xx = xx + (noise(7, seed + 1, 4) - .5) * wob; yy = yy + (noise(7, seed + 2, 4) - .5) * wob; f1 = np.full((S, S), 1e12, np.float32); id1 = np.zeros((S, S), np.int32); p1 = np.zeros((S, S, 2), np.float32); L = []
+    for k, (px, py) in enumerate(P):
+        for ox in (-S, 0, S):
+            for oy in (-S, 0, S):
+                if -300 < px + ox < S + 300 and -300 < py + oy < S + 300: L.append((k, px + ox, py + oy, w[k]))
+    for k, px, py, q in L: d = (xx - px) ** 2 + (yy - py) ** 2 - q; b = d < f1; f1[b] = d[b]; id1[b] = k; p1[b] = (px, py)
+    e = np.full((S, S), 1e9, np.float32)
+    for k, px, py, q in L: d = (xx - px) ** 2 + (yy - py) ** 2 - q; D = np.hypot(p1[..., 0] - px, p1[..., 1] - py); m = D > 1; e[m] = np.minimum(e[m], ((d - f1) / (2 * np.maximum(D, 1)))[m])
+    return id1, e, len(P)
+idm, d, n = crazy(64, 11, 15); r = np.random.default_rng(6); d = d - 4.0
+pal = np.array([[.80, .58, .33], [.72, .47, .25], [.84, .66, .42], [.62, .38, .21], [.77, .53, .29], [.68, .50, .33], [.55, .36, .24], [.86, .70, .48]], np.float32)
+c = pal[r.integers(0, len(pal), n)] * r.uniform(.84, 1.10, (n, 1)).astype(np.float32); st = c[idm]; fine = noise(60, 21, 4, .62); mid = noise(14, 22, 5); big = noise(5, 23, 4); lvl = r.uniform(.6, 1., n).astype(np.float32)[idm]
+body = ss(-1, 8, d); cleft = noise(9, 27, 5, .55, .45); h = body * (lvl * .6 + .30 * cleft + .10 * mid + .08 * fine); stain = noise(11, 28, 5)
+col = st * (.80 + .26 * mid + .22 * (fine - .5))[..., None]; col = mix(col, rgb(.50, .27, .13), ss(.60, .86, stain) * .5); col = mix(col, rgb(.90, .80, .62), ss(.70, .92, noise(8, 29, 5)) * .35)
+mort = rgb(.36, .29, .215) * (.6 + .5 * fine)[..., None]; col = mix(mort, col, ss(-1.5, 3, d)); col = mix(col, col * np.array([.62, .60, .55], np.float32), ss(.62, .92, big) * .5)
+save(0, col, np.clip(h, 0, 1.2), 0.019)
 
 # 1 ── Paving: worn sandstone-coloured slabs, tight joints with grit and a little moss
 idm, d, n = courses(6, 0.17, 0.30, 31, 2.2, 3); r = np.random.default_rng(9); base = np.array([.655, .585, .50], np.float32) * r.uniform(0.84, 1.10, (n, 1)).astype(np.float32); base *= 1 + r.uniform(-.014, .014, (n, 3)).astype(np.float32)
@@ -89,7 +100,7 @@ for k in range(15000): cv2.circle(sp, (int(r.integers(0, S)), int(r.integers(0, 
 crack = np.abs(noise(4, 84, 6) - .5); ck = ss(.0030, 0, crack) * ss(.55, .75, noise(3, 85, 3)); h = .35 * sp + .35 * g - .4 * ck; v = .275 + .15 * (sp - .4) + .10 * (g - .5) + .06 * (mid - .5) - .05 * ss(.5, .9, big) - .13 * ck; save(5, np.dstack([v * 1.03, v, v * .96]), h, 0.0045, 4)
 
 # 6 ── Bark: long broken plates with deep furrows
-w = noise(5, 91, 4) ; yy, xx = np.mgrid[0:S, 0:S].astype(np.float32); ridg = 1 - np.abs(np.sin((xx / S * 13 + (noise(6, 92, 3, .4, .25) - .5) * 1.5) * np.pi)) ; plates = noise(22, 93, 4, .55, .30); h = np.clip(1 - ridg ** 2.6, 0, 1) * (.55 + .6 * plates); fine = noise(70, 94, 4, .6, .4); h = np.clip(h + .22 * (fine - .5), 0, 1.2); col = mix(rgb(.17, .125, .09), rgb(.50, .435, .355), ss(.12, .85, h)) * (.8 + .4 * fine)[..., None]; col = mix(col, rgb(.55, .56, .47), ss(.64, .82, noise(12, 95, 4)) * .35); save(6, col, h, 0.030, 8)
+w = noise(5, 91, 4) ; yy, xx = np.mgrid[0:S, 0:S].astype(np.float32); ridg = 1 - np.abs(np.sin((xx / S * 13 + (noise(6, 92, 3, .4, .25) - .5) * 1.5) * np.pi)) ; plates = noise(22, 93, 4, .55, .30); h = np.clip(1 - ridg ** 2.6, 0, 1) * (.55 + .6 * plates); fine = noise(70, 94, 4, .6, .4); h = np.clip(h + .22 * (fine - .5), 0, 1.2); col = mix(rgb(.27, .22, .175), rgb(.53, .475, .40), ss(.10, .75, h)) * (.8 + .4 * fine)[..., None]; col = mix(col, rgb(.55, .56, .47), ss(.64, .82, noise(12, 95, 4)) * .35); save(6, col, h, 0.018, 8)
 
 # 7 ── Dressed stone and cast concrete: copings, basins, steps
 fine = noise(110, 101, 3, .7); mid = noise(22, 102, 5); big = noise(4, 103, 5); pit = ss(.82, .95, noise(230, 104, 2, .6)); h = .6 + .16 * (fine - .5) + .22 * (mid - .5) - .32 * pit; col = rgb(.78, .74, .665) * (.86 + .14 * mid + .11 * (fine - .5) - .20 * pit)[..., None]; col = mix(col, rgb(.49, .46, .39), ss(.52, .88, big) * .45); col = mix(col, rgb(.40, .405, .33), ss(.72, .92, noise(9, 105, 5)) * .32); save(7, col, h, 0.0045, 5)
@@ -103,3 +114,9 @@ for k in range(5200):
         for oy in (-S, 0, S):
             if -30 < x + ox < S + 30 and -30 < y + oy < S + 30: P = ((pts + [ox, oy]) * 8).astype(np.int32); cv2.fillPoly(im, [P], b.tolist(), cv2.LINE_AA, 3); cv2.fillPoly(hh, [P], float(.3 + .7 * t), cv2.LINE_AA, 3)
 save(8, im, blur(hh, 1.), 0.014, 5)
+
+# The light set the walk starts with (see surfaces.ts)
+if '--light' in sys.argv:
+    from PIL import Image
+    os.makedirs(f'{out}/sm', exist_ok=True)
+    for i in range(9): Image.open(f'{out}/s{i}.webp').convert('RGB').resize((512, 512), Image.LANCZOS).save(f'{out}/sm/s{i}.webp', quality=58, method=6); Image.open(f'{out}/n{i}.webp').convert('RGB').resize((256, 256), Image.LANCZOS).save(f'{out}/sm/n{i}.webp', quality=72, method=6)

@@ -1,7 +1,7 @@
 // Courtyard gardens of the old halls, in the manner of the owner's courtyard photo: a round pond in a paved ring,
 // clipped bushes around it, straight walks to the four sides, lawn, an old tree. The outline is the mapped courtyard;
 // what stands in it is representative, not surveyed.
-import { CELL, bush as bush2, clump } from './flora';
+import { CELL, round, bush as bush2, clump } from './flora';
 import { Mesh, P2, RGB, V3 } from './mesh';
 import { polygon, shadeTree, spiky } from './environment';
 
@@ -22,7 +22,8 @@ export function hallGarden(m: Mesh, ring: P2[], old: boolean, seed: number) {
   const a = r[e], b = r[(e + 1) % r.length], u: P2 = [(b[0] - a[0]) / best, (b[1] - a[1]) / best], n: P2 = [-u[1], u[0]];
   const at = (s: number, d: number): P2 => [c[0] + u[0] * s + n[0] * d, c[1] + u[1] * s + n[1] * d];
   // One small group: a flowering or leafy shrub with ground cover and a taller accent, never two alike.
-  const planted = (x: number, y: number, k: number) => { const j = Math.abs(Math.sin(k * 12.9 + x * 3.1 + y * 1.7) * 43758.5) % 1, i = Math.floor(j * 97); polygon(m, Array.from({ length: 14 }, (_, q) => { const t = (q / 14) * 6.28318, w = 0.95 + 0.14 * Math.sin(t * 3 + k); return [x + Math.cos(t) * w, y + Math.sin(t) * w] as P2; }), 0.1, [0.3, 0.2, 0.13], 8); bush2(m, x, y, 0.08, 0.6 + 0.16 * j, [KINDS[i % 6]], k + seed, { n: 13, h: 0.95 }); for (let q = 0; q < 6; q++) { const t = q * 1.047 + j * 6; clump(m, x + Math.cos(t) * 0.72, y + Math.sin(t) * 0.72, 0.08, 0.7, 0.34, CELL.cover, k + q, 2); } if (i % 3 === 0) clump(m, x + 0.35, y + 0.3, 0.08, 0.8, 1.05, i % 2 ? CELL.grass : CELL.blue, k, 3); };
+  const planted = (x: number, y: number, k: number) => { if (Math.abs(Math.round(k * 3 + x + y)) % 7 !== 0) { const r = 0.5 + 0.07 * Math.abs(Math.sin(k * 5 + x)), was = Mesh.leafy; Mesh.leafy = false; m.blob([x, y, r * 0.78], r * 0.74, [0.05, 0.085, 0.03], 0, k, 1.15, 0.92, 2); Mesh.leafy = was; round(m, [x, y, r * 0.8], r, k); return; } // round clipped bushes, as in the photograph of the hall garden
+    const j = Math.abs(Math.sin(k * 12.9 + x * 3.1 + y * 1.7) * 43758.5) % 1, i = Math.floor(j * 97); polygon(m, Array.from({ length: 14 }, (_, q) => { const t = (q / 14) * 6.28318, w = 0.95 + 0.14 * Math.sin(t * 3 + k); return [x + Math.cos(t) * w, y + Math.sin(t) * w] as P2; }), 0.1, [0.3, 0.2, 0.13], 8); bush2(m, x, y, 0.08, 0.6 + 0.16 * j, [KINDS[i % 6]], k + seed, { n: 13, h: 0.95 }); for (let q = 0; q < 6; q++) { const t = q * 1.047 + j * 6; clump(m, x + Math.cos(t) * 0.72, y + Math.sin(t) * 0.72, 0.08, 0.7, 0.34, CELL.cover, k + q, 2); } if (i % 3 === 0) clump(m, x + 0.35, y + 0.3, 0.08, 0.8, 1.05, i % 2 ? CELL.grass : CELL.blue, k, 3); };
   polygon(m, r, 0.08, LAWN, 5);
   // A paved walk along the walls.
   r.forEach((p, i) => { const q = r[(i + 1) % r.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 2) return; const v: P2 = [(q[0] - p[0]) / L, (q[1] - p[1]) / L], w: P2 = [-v[1], v[0]], d = Math.min(1.8, room * 0.3); polygon(m, [p, q, [q[0] + w[0] * d, q[1] + w[1] * d], [p[0] + w[0] * d, p[1] + w[1] * d]], 0.1 + 0.002 * (i % 4), PAVE, 23); });

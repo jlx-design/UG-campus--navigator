@@ -29,7 +29,9 @@ export function kit(m: Mesh, P: Pt) {
   const bar = (s0: number, s1: number, z0: number, z1: number, d0: number, d1: number, c: RGB, mat = 0) => { face(s0, s1, z0, z1, d1, c, mat); flat(s0, s1, z1, d0, d1, c, mat); flat(s0, s1, z0, d0, d1, c, mat, false); side(s0, z0, z1, d0, d1, c, false, mat); side(s1, z0, z1, d0, d1, c, true, mat); };
   /** Inner faces of an opening going `t` into the wall. */
   const reveal = (s0: number, s1: number, z0: number, z1: number, t: number) => { side(s0, z0, z1, -t, 0, SHADE, true); side(s1, z0, z1, -t, 0, SHADE, false); flat(s0, s1, z0, -t, 0, SHADE, 2); flat(s0, s1, z1, -t, 0, SHADE, 2, false); };
-  return { face, flat, side, bar, reveal };
+  /** Shutter leaf standing ajar: hinged at s, d = 0, free edge at s1, d1. Seen from both sides. */
+  const leaf = (s0: number, s1: number, z0: number, z1: number, d1: number, c: RGB) => { m.quad(P(s0, z0, 0.02), P(s1, z0, d1), P(s1, z1, d1), P(s0, z1, 0.02), c, 24); m.quad(P(s1, z0, d1), P(s0, z0, 0.02), P(s0, z1, 0.02), P(s1, z1, d1), c, 24); };
+  return { face, flat, side, bar, reveal, leaf };
 }
 type K = ReturnType<typeof kit>;
 /** Fine detail is only drawn in walking mode, where walls are seen from close by. */
@@ -53,8 +55,12 @@ function panel(k: K, s0: number, s1: number, z0: number, z1: number, d: number, 
 }
 
 function shutters(k: K, a: number, b: number, z0: number, z1: number, h: number) {
-  k.reveal(a, b, z0, z1, 0.18); const mid = (a + b) / 2;
-  if (h % 5 === 1) { // open: leaves folded back on the wall, glass behind bars
+  k.reveal(a, b, z0, z1, 0.18); const mid = (a + b) / 2, way = fine() ? (h * 7) % 10 : -1;
+  if (way === 3 || way === 6) { // one or both leaves ajar, a dim room and glass behind
+    k.face(a, b, z0, z1, -0.18, GLASS, 1); const w = mid - a; k.leaf(a, a + w * 0.5, z0, z1, w * 0.86, LOUVRE); if (way === 6) k.leaf(b, b - w * 0.72, z0, z1, w * 0.68, LOUVRE); else k.face(mid + 0.015, b, z0, z1, -0.08, LOUVRE, 24);
+  } else if (way === 8) { // glass blades behind an iron grille
+    k.face(a, b, z0, z1, -0.18, [0.03, 0.035, 0.04], 0); const n = Math.max(4, Math.round((z1 - z0) / 0.16)); for (let i = 0; i < n; i++) { const z = z0 + ((z1 - z0) * i) / n; k.bar(a + 0.05, b - 0.05, z + 0.02, z + (z1 - z0) / n - 0.02, -0.16, -0.12, [0.32, 0.37, 0.38], 1); } for (let s = a + 0.12; s < b; s += 0.16) k.face(s - 0.009, s + 0.009, z0, z1, -0.05, DARK, 11); for (const z of [z0 + 0.35, z1 - 0.35]) k.face(a, b, z, z + 0.025, -0.045, DARK, 11);
+  } else if (h % 5 === 1) { // open: leaves folded back on the wall, glass behind bars
     k.face(a, b, z0, z1, -0.18, GLASS, 1); k.bar(a - (mid - a) - 0.03, a - 0.03, z0, z1, 0, 0.06, LOUVRE, 24); k.bar(b + 0.03, b + (b - mid) + 0.03, z0, z1, 0, 0.06, LOUVRE, 24);
     for (const s of [mid, a + 0.04, b - 0.04]) k.face(s - 0.03, s + 0.03, z0, z1, -0.12, DARK, 0); k.face(a, b, (z0 + z1) / 2 - 0.03, (z0 + z1) / 2 + 0.03, -0.12, DARK, 0);
   } else { k.face(a, mid - 0.015, z0, z1, -0.08, LOUVRE, 24); k.face(mid + 0.015, b, z0, z1, -0.08, LOUVRE, 24); k.face(mid - 0.015, mid + 0.015, z0, z1, -0.12, DARK, 0); }

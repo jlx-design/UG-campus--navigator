@@ -6,6 +6,7 @@ import { Scene, sunMatrix } from './render';
 import { RealRenderer, View } from './real';
 import { PbrRenderer } from './pbr';
 import { ball } from './flora';
+import { buildRoads, litter } from './roads';
 import { forecourt, skirt } from './grounds';
 import { Sheets, forgetFull, loadSurfaces, uploadGently } from './surfaces';
 import { COL, polygon, topiary, shrub, palm, gardenBed, croton, hedge, stoneWall, lilyPond } from './environment';
@@ -110,6 +111,7 @@ export function startWalk(opts: WalkOptions) {
       m.quad(P(a, -hw, -hw * 0.6), P(b, -hw, hw * 0.6), P(b, hw, hw * 0.6), P(a, hw, -hw * 0.6), col, mat);
     };
     const wide = (c: string) => (c === 'primary' || c === 'secondary' ? 4.5 : c === 'tertiary' ? 4 : c === 'minor' ? 3.2 : 2.2);
+    if (Mesh.sheet) for (const t of buildRoads(w.roads, wide)) { const s = R.upload(cutAt(t.m.data, breaks(hill))); s.cx = t.cx; s.cy = t.cy; s.r = 95; s.flat = true; statics.push(s); } else {
     for (const r of w.roads) if (r.cls !== 'path' && !r.aisle) for (let i = 0; i < r.pts.length - 1; i++) { strip(r.pts[i], r.pts[i + 1], wide(r.cls) + 3.4, 0.015, [0.66, 0.5, 0.39], 8); strip(r.pts[i], r.pts[i + 1], wide(r.cls) + 2, 0.02, SLAB, 23); strip(r.pts[i], r.pts[i + 1], wide(r.cls) + 0.22, 0.03, [0.93, 0.92, 0.88], 0); }
     for (const r of w.roads) for (let i = 0; i < r.pts.length - 1; i++) {
       const a = r.pts[i], b = r.pts[i + 1];
@@ -118,6 +120,7 @@ export function startWalk(opts: WalkOptions) {
       strip(a, b, wide(r.cls), 0.06 + (r.cls === 'service' ? 0 : 0.005), COL.asphalt, 6);
       if (r.cls !== 'service') { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), u: P2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
         for (let s = 2; s < L - 2; s += 6) strip([a[0] + u[0] * s, a[1] + u[1] * s], [a[0] + u[0] * (s + 2.4), a[1] + u[1] * (s + 2.4)], 0.08, 0.08, COL.line, 0); }
+    }
     }
     if (m.data.length) statics.push(R.upload(cutAt(m.data, breaks(hill))));
     { const k = new Mesh(); Mesh.leafy = true; median(k, w.roads, wide); Mesh.leafy = false; if (k.data.length) statics.push(R.upload(cutAt(k.data, breaks(hill)))); }
@@ -131,6 +134,7 @@ export function startWalk(opts: WalkOptions) {
       const x = s.x - o[0], y = s.y - o[1], f = x * n[0] + y * n[1]; return f > 0 && f < d && Math.abs(x * n[1] - y * n[0]) < half; })); 
     if (square) { const q = square; scatter.spots = [...scatter.spots.filter(s => !inSquare(q.pose, q.fit, s.x, s.y)), ...squareTrees(q.pose, q.fit).filter(s => ground(s.x, s.y) < 3 || inSquare(q.pose, q.fit, s.x, s.y))]; }
     if (hill) { const q = hill; scatter.spots = [...scatter.spots.filter(s => !inHill(q, s.x, s.y)), ...hillTrees(q)]; }
+    if (Mesh.sheet) { const k = new Mesh(); for (const s of scatter.spots) if (/shade|khaya|pelto|sass|rain|mille|cork|mango|pine|ashoka/.test(s.k) && Math.hypot(s.x, s.y) < 330) litter(k, s.x, s.y, (s.k === 'khaya' || s.k === 'rain' ? 4.4 : 3) * s.s); if (k.data.length) statics.push(R.upload(cutAt(k.data, breaks(hill)))); } // earth and dry leaves under the trees
     scatter.open = (x, y) => { if (ground(x, y) > 3 || inHill(hill, x, y) || (square && inSquare(square.pose, square.fit, x, y))) return false; for (const r of w.roads) for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i]; if (segDist(x, y, a, b).d < (r.cls === 'path' ? 1.5 : r.aisle ? 7.6 : wide(r.cls) + 3)) return false; } return !paved.some(p => inRing(x, y, p)); }; Mesh.leafy = true;
     const pond = w.toLocal(-0.1870479, 5.6510737); // listed as Balme Library Fountain; its size is judged from a photo
     if (!square && Math.hypot(pond[0], pond[1]) < 600 && !blocked(pond[0], pond[1])) { const t = new Mesh(); lilyPond(t, pond[0], pond[1], 15, 10); const sc = R.upload(t.data); sc.cx = pond[0]; sc.cy = pond[1]; sc.r = 20; statics.push(sc); }
@@ -195,10 +199,10 @@ export function startWalk(opts: WalkOptions) {
     let verts = 0, built = false;
     for (const { it, d } of near) {
       if (it.b.hidden) continue;
-      if (it.near && (d > (it.b.site ? 600 : 170) || verts + it.near.count > 900000)) { free(it.near); it.near = undefined; }
+      if (it.near && (d > (it.b.site ? 600 : 170) || verts + it.near.count > 700000)) { free(it.near); it.near = undefined; }
       if (it.near) { verts += it.near.count; continue; }
       const site = it.b.site;
-      if (d < (site ? 560 : 120) && verts < 800000 && performance.now() - t0 < budgetMs) {
+      if (d < (site ? 560 : 120) && verts < 600000 && performance.now() - t0 < budgetMs) {
         let data: Float32Array | number[]; Mesh.leafy = true;
         if (site) { const g = new Mesh(); garden(g, site.l, site.pose, site.fit); const a = placeModel(site.l, site.data, site.pose); data = new Float32Array(a.length + g.data.length); data.set(a); data.set(g.data, a.length); }
         else { const m = world.detail(it.b); frontage(m, it.b, world); data = m.data; }
@@ -307,7 +311,8 @@ export function startWalk(opts: WalkOptions) {
     const f = [Math.sin(yaw), Math.cos(yaw)], z = heightAt(hill, px) + (foot += (footLift(hill, px, py) - foot) * 0.25) + 1.7 + (moving ? Math.abs(Math.sin(phase)) * (run ? 0.045 : 0.025) : 0);
     const eye = [px, py, z], at = [px + f[0] * Math.cos(pitch) * 10, py + f[1] * Math.cos(pitch) * 10, z - Math.sin(pitch) * 10];
     if (scatter.update(px, py, 55, fine && fine.quality < 1 ? 220 : 380)) shadowX = 1e9;
-    const seen = statics.filter(s => s.r === undefined || (Math.hypot(s.cx! - px, s.cy! - py) < 420 && (s.cx! - px) * f[0] + (s.cy! - py) * f[1] > -s.r - 12));
+    const half0 = Math.min(1.45, Math.atan(Math.tan((W / H < 1 ? 1.15 : 0.95) / 2) * Math.max(W / H, 0.4) * 1.05) + Math.abs(pitch) * 0.5 + 0.06), hc = Math.cos(half0), hs = Math.sin(half0);
+    const seen = statics.filter(s => s.r === undefined || (Math.hypot(s.cx! - px, s.cy! - py) < 420 && (s.cx! - px) * f[0] + (s.cy! - py) * f[1] > -s.r - 12 && Math.abs((s.cx! - px) * f[1] - (s.cy! - py) * f[0]) * hc - ((s.cx! - px) * f[0] + (s.cy! - py) * f[1]) * hs < s.r));
     const aspect = W / H, fov = aspect < 1 ? 1.15 : 0.95;
     const reach = 55, visible: Scene[] = [...seen, ...scatter.ahead(px, py, yaw, Math.atan(Math.tan(fov / 2) * Math.max(aspect, 0.4) * 1.05) + Math.abs(pitch) * 0.5)], casters: Scene[] = [...statics.filter(s => s.r !== undefined && Math.hypot(s.cx! - px, s.cy! - py) < reach + 20 + s.r), ...scatter.scenes];
     for (const it of items) {
@@ -322,7 +327,7 @@ export function startWalk(opts: WalkOptions) {
     } else if (Math.hypot(px - shadowX, py - shadowY) > 6 || Math.abs(Math.atan2(Math.sin(yaw - shadowYaw), Math.cos(yaw - shadowYaw))) > 0.5) { shadowYaw = yaw; shadowX = px; shadowY = py; const lift = heightAt(hill, px) / SUN[2]; light = sunMatrix(SUN as any, px + f[0] * 20 - SUN[0] * lift, py + f[1] * 20 - SUN[1] * lift, reach); R.shadowPass(casters, light, null, [0, 0, W, H]); }
     if (beacon && destXY && Math.hypot(destXY[0] - px, destXY[1] - py) > 120) visible.push(beacon); // the pole only guides from far off
     if (fine) { fine.time = (t / 1000) % 3600; fine.renderView(visible, viewOf(eye, at, fov, aspect), SUN, W, H); } else (R as RealRenderer).render(visible, viewOf(eye, at, fov, aspect), light, SUN, W, H, reach);
-    api.debug = { x: px, y: py, yaw, buildings: items.length, detailed: items.filter(i => i.near).length, verts: Math.round((statics.reduce((s, q) => s + q.count, 0) + visible.reduce((s, q) => s + ((q as any).inst ? q.count * (q as any).copies : 0), 0) + items.reduce((s, i) => s + ((i.near || i.far)?.count || 0), 0)) / 1000), draws: [statics.map(q => Math.round(q.count / 1000)), scatter.sizes()], q: R.quality, scale };
+    api.debug = { x: px, y: py, yaw, buildings: items.length, detailed: items.filter(i => i.near).length, verts: Math.round((seen.reduce((s, q) => s + q.count, 0) + visible.reduce((s, q) => s + ((q as any).inst ? q.count * (q as any).copies : 0), 0) + items.reduce((s, i) => s + ((i.near || i.far)?.count || 0), 0)) / 1000), draws: [statics.map(q => Math.round(q.count / 1000)), scatter.sizes()], q: R.quality, scale };
   }
 
   // ── Controls ──
