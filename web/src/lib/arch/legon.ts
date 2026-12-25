@@ -11,12 +11,12 @@ export interface LegonOpts { levels: number; seed: number; name?: string; kind: 
 
 type Pt = (s: number, z: number, d: number) => V3;
 /** One wall seen from outside: s runs left to right, d outwards. */
-function frame(a: P2, b: P2) {
+export function frame(a: P2, b: P2) {
   const L = Math.hypot(b[0] - a[0], b[1] - a[1]), u: P2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], n: P2 = [u[1], -u[0]];
   const P: Pt = (s, z, d) => [a[0] + u[0] * s + n[0] * d, a[1] + u[1] * s + n[1] * d, z];
   return { L, P };
 }
-function kit(m: Mesh, P: Pt) {
+export function kit(m: Mesh, P: Pt) {
   const face = (s0: number, s1: number, z0: number, z1: number, d: number, c: RGB, mat = 2) => { if (s1 - s0 > 0.01 && z1 - z0 > 0.01) m.quad(P(s0, z0, d), P(s1, z0, d), P(s1, z1, d), P(s0, z1, d), c, mat); };
   const flat = (s0: number, s1: number, z: number, d0: number, d1: number, c: RGB, mat = 0, up = true) => up ? m.quad(P(s0, z, d1), P(s1, z, d1), P(s1, z, d0), P(s0, z, d0), c, mat) : m.quad(P(s0, z, d0), P(s1, z, d0), P(s1, z, d1), P(s0, z, d1), c, mat);
   const side = (s: number, z0: number, z1: number, d0: number, d1: number, c: RGB, right: boolean, mat = 2) => right ? m.quad(P(s, z0, d1), P(s, z0, d0), P(s, z1, d0), P(s, z1, d1), c, mat) : m.quad(P(s, z0, d0), P(s, z0, d1), P(s, z1, d1), P(s, z1, d0), c, mat);
@@ -58,7 +58,7 @@ function plain(m: Mesh, P: Pt, s0: number, s1: number, levels: number, top: numb
 }
 
 /** Round arches at ground level opening on a deep porch, with a verandah of square posts above. */
-function entrance(m: Mesh, P: Pt, s0: number, s1: number, levels: number, top: number, bays: number) {
+export function entrance(m: Mesh, P: Pt, s0: number, s1: number, levels: number, top: number, bays: number) {
   const k = kit(m, P), W = (s1 - s0) / bays, R = Math.min(1.6, W * 0.42), sp = 1.15, D = 2.6, first = levels > 1 ? F + 0.2 : top, N = 12;
   for (let i = 0; i < bays; i++) {
     const a = s0 + i * W, c = a + W / 2; k.face(a, c - R, 0, first, 0, WHITE); k.face(c + R, a + W, 0, first, 0, WHITE);

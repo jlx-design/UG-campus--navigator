@@ -4,6 +4,7 @@
 import { Mesh, P2, RGB, cleanRing } from './mesh';
 import { COL, palm, polygon, shrub, spiky } from './environment';
 
+import { COURT_SOLID, balmeCourt } from './court';
 import { Fit, balmeSquare, fitSquare } from './square';
 
 type Box = [number, number, number, number]; // s0, s1, o0, o1
@@ -24,7 +25,7 @@ export const LANDMARKS: Landmark[] = [
   { ...HALL, id: 'jna', name: /^jean nelson aka hall$/i, board: 12 },
   { ...HALL, id: 'limann', name: /^(dr\.? )?hilla limann hall$/i, board: 14 },
   // The pond in the owner's photo is the listed fountain, so the library looks towards it.
-  { id: 'balme', name: /^the balme library$/i, url: 'models/balme.bin', solid: [[-9.6, 9.6, -17, 5.2], [-37, -21, -30, 4.6], [21, 37, -30, 4.6], [-21, -9.6, -13, -2], [9.6, 21, -13, -2]], levels: 5, middle: [0, -13], door: 0, stand: 119, faces: { lat: 5.6510737, lng: -0.1870479 } },
+  { id: 'balme', name: /^the balme library$/i, url: 'models/balme.bin', solid: [[-9.6, 9.6, -17, 5.2], [-37, -21, -30, 4.6], [21, 37, -30, 4.6], [-21, -9.6, -13, -2], [9.6, 21, -13, -2], ...COURT_SOLID], levels: 5, middle: [0, -13], door: 0, stand: 119, faces: { lat: 5.6510737, lng: -0.1870479 } },
   { id: 'greathall', name: /^great hall$/i, url: 'models/greathall.bin', solid: [[-15.8, 15.8, -31.6, 5.6], [-32.2, -15.8, -10, -4], [15.8, 32.2, -10, -4], [-27.8, -19.2, 4.7, 13.3]], levels: 4, middle: [0, -13], door: 0, stand: 38, away: true },
 ];
 export const landmarkFor = (name?: string) => (name ? LANDMARKS.find(l => l.name.test(name.trim()) || (l.id === 'balme' && /^balme library$/i.test(name.trim()))) : undefined);
@@ -77,7 +78,7 @@ export function garden(m: Mesh, l: Landmark, ps: Pose, fit?: Fit) {
     for (const [s, r] of [[-6.6, 1.6], [6.1, 1.25]]) { const p = P(s, 4); m.cylinder([p[0], p[1], 0], 0.09, r, COL.trunk, 6); m.blob([p[0], p[1], r * 1.15], r, COL.leafA, 7, r * 9, 1, 0.85); }
     for (let s = -14.8; s < -5.8; s += 0.55) { const p = P(s, 4.7 + (Math.round(s * 7) % 3) * 0.12); spiky(m, p[0], p[1], 0.5, Math.round(s * 9), [0.3, 0.44, 0.16]); }
   } else if (l.id === 'balme') {
-    balmeSquare(m, ps, fit ?? fitSquare(ps, []));
+    balmeSquare(m, ps, fit ?? fitSquare(ps, [])); balmeCourt(m, ps);
   } else if (l.id === 'greathall') {
     slab(-19, 32, 7, 30, 0.1, [0.84, 0.77, 0.67], 23); slab(-6, 6, 5.6, 7.4, 0.11, [0.84, 0.77, 0.67], 23);
     for (const s of [-13, 13]) block(s - 1.3, s + 1.3, 26, 27.3, 0.95, [0.93, 0.92, 0.89]);

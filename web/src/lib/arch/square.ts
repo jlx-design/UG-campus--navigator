@@ -36,7 +36,7 @@ export function pushOut(pose: Pose, f: Fit, x: number, y: number, rad = 0.5): P2
   for (const r of solids(f)) { const a = s - r[0] + rad, b = r[1] + rad - s, c = o - r[2] + rad, d = r[3] + rad - o, k = Math.min(a, b, c, d); if (k <= 0) continue; if (k === a) s = r[0] - rad; else if (k === b) s = r[1] + rad; else if (k === c) o = r[2] - rad; else o = r[3] + rad; }
   return put(pose, s, o);
 }
-export const inSquare = (pose: Pose, f: Fit, x: number, y: number, pad = 0) => { const [s, o] = local(pose, [x, y]); return s > f.left - 4 - pad && s < f.right + 4 + pad && o > 3 && o < f.pool[3] + 14 + pad; };
+export const inSquare = (pose: Pose, f: Fit, x: number, y: number, pad = 0) => { const [s, o] = local(pose, [x, y]); return (Math.abs(s) < 23 && o > -42 && o < -12) || s > f.left - 4 - pad && s < f.right + 4 + pad && o > 3 && o < f.pool[3] + 14 + pad; };
 /** The rows of palms, and the old trees on the outer side of the roads. */
 export function squareTrees(pose: Pose, f: Fit) {
   const out: { k: any; x: number; y: number; s: number; a: number }[] = [], add = (k: string, s: number, o: number, z: number) => { const [x, y] = put(pose, s, o); out.push({ k, x, y, s: z, a: s * 3 + o }); };

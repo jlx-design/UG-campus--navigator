@@ -69,6 +69,7 @@ export function collide(x: number, y: number, list: WorldBuilding[], rad = 0.55)
   return [x, y];
 }
 
+const COURT = 'balme-courtyard'; // a stop inside the library's garden court
 export function startWalk(opts: WalkOptions) {
   const root = document.createElement('div'); root.className = 'wk'; root.setAttribute('role', 'application'); root.setAttribute('aria-label', 'Walk the campus');
   root.innerHTML = `<style>${CSS}</style><canvas class="wk-3d"></canvas>
@@ -217,7 +218,9 @@ export function startWalk(opts: WalkOptions) {
       buildGround(w); const t: P2 = to ? w.toLocal(to.lng, to.lat) : [0, 0]; spawn(w, t[0], t[1]); setDestination(dest); SUN = SUN0;
       // Arriving at a modelled building: stand before its entrance, with the sun on the front.
       const l = to && landmarkFor(to.name), site = l && w.buildings.find(b => b.site?.l === l)?.site;
-      if (l && site) { const { u, n } = site.pose; [px, py] = collide(...at(site.pose, l.door, l.stand), w.buildings); face = yaw = Math.atan2(-n[0], -n[1]); pitch = -0.13;
+      if (to?.id === COURT && square) { const p = square.pose; [px, py] = at(p, -8.4, -28.6); const d = at(p, 13, -20.6); face = yaw = Math.atan2(d[0] - px, d[1] - py); pitch = -0.12; destXY = at(p, 2, -24.5);
+        SUN = unit([-p.u[0] * 0.5 - p.n[0] * 0.42, -p.u[1] * 0.5 - p.n[1] * 0.42, 0.76]); }
+      else if (l && site) { const { u, n } = site.pose; [px, py] = collide(...at(site.pose, l.door, l.stand), w.buildings); face = yaw = Math.atan2(-n[0], -n[1]); pitch = -0.13;
         destXY = at(site.pose, l.door, 3); SUN = unit([-u[0] * 0.55 + n[0] * 0.6, -u[1] * 0.55 + n[1] * 0.6, 0.72]); }
       else if (to) { // any other building: stand in front of its entrance if there is room
         const b = w.buildings.find(b => inside(t[0], t[1], b)); if (b) { const e = b.front ?? longest(b.outer), p = b.outer[e], q = b.outer[(e + 1) % b.outer.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, n: P2 = [(q[1] - p[1]) / L, -(q[0] - p[0]) / L], c: P2 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
@@ -300,7 +303,8 @@ export function startWalk(opts: WalkOptions) {
   runBtn.addEventListener('pointerdown', e => { e.preventDefault(); run = !run; runBtn.classList.toggle('on', run); });
   const fill = () => {
     const q = search.value.trim().toLowerCase(); rows.textContent = '';
-    for (const p of (world?.directory || []).filter(p => !q || p.name.toLowerCase().includes(q)).slice(0, 80)) {
+    const all = (world?.directory || []).flatMap(p => (landmarkFor(p.name)?.id === 'balme' && /^the /i.test(p.name) ? [p, { ...p, id: COURT, name: 'Balme Library courtyard' }] : [p]));
+    for (const p of all.filter(p => !q || p.name.toLowerCase().includes(q)).slice(0, 80)) {
       const b = document.createElement('button'); b.textContent = p.name; b.onclick = () => { list.classList.remove('open'); search.blur(); dest = p; void travel(p); }; rows.appendChild(b); }
   };
   search.addEventListener('input', fill);
