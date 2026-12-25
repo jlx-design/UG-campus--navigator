@@ -1,6 +1,7 @@
 // Landmark models for walking mode (public/models), shaped from the owner's photos with soft shading baked in.
 // Sizes are judged from the photos, not surveyed; sides and backs nobody has photographed are a guess.
 // Model space: s along the front (left to right seen from outside), o outwards from the front wall, z up, in metres.
+import { BAND, WALL, kitOn } from './grounds';
 import { Mesh, P2, RGB, cleanRing } from './mesh';
 import { COL, palm, polygon, shrub, spiky } from './environment';
 
@@ -76,9 +77,14 @@ export function garden(m: Mesh, l: Landmark, ps: Pose, fit?: Fit) {
     if (l.id === 'jna') { const p = P(8.3, 3.4); m.cylinder([p[0], p[1], 0], 0.11, 8.4, COL.trunk, 8);
       for (const [z, r] of [[1.6, 1.6], [3.1, 1.36], [4.4, 1.1], [5.5, 0.92], [6.5, 0.7], [7.4, 0.56], [8.15, 0.44], [8.8, 0.32]]) m.blob([p[0], p[1], z], r, COL.leafC, 7, z, 1, 0.66); }
     for (const [s, r] of [[-6.6, 1.6], [6.1, 1.25]]) { const p = P(s, 4); m.cylinder([p[0], p[1], 0], 0.09, r, COL.trunk, 6); m.blob([p[0], p[1], r * 1.15], r, COL.leafA, 7, r * 9, 1, 0.85); }
-    for (let s = -14.8; s < -5.8; s += 0.55) { const p = P(s, 4.7 + (Math.round(s * 7) % 3) * 0.12); spiky(m, p[0], p[1], 0.5, Math.round(s * 9), [0.3, 0.44, 0.16]); }
+    if (Mesh.sheet) { // planted beds, a front wall with gate piers, lamps and planters
+      const k = kitOn(m, P, l.id.length * 7 + l.board), w0 = -c + 0.6, w1 = l.solid[0][1] - c - 0.6; k.bed(-15.2, -7.8, 2.5, 5.1, 0.35); k.bed(7.2, 16.7, 2.5, 4.7, 0.31); k.bed(-8.8, -4.6, 8.2, 9.4, 0.27);
+      if (w0 < -17) k.bed(w0, -16, 0.2, 2.1, 0.05); if (w1 > 19) k.bed(17.5, w1, 0.2, 2.1, 0.05); for (const e of [-1, 1]) { k.planter(e * 3.4, 5.7, 0.12, 1.15); k.lamp(e * 7.9, 17.6, 0.1, 3.4); }
+      const a = Math.max(w0, -26), b = Math.min(w1, 40); for (const [s0, s1] of [[a, -5.8], [18.6, b]]) if (s1 - s0 > 3) { k.box(s0, s1, 22.4, 22.8, 0, 0.62, WALL, 28); k.cope(s0 - 0.04, s1 + 0.04, 22.33, 22.87, 0.62); k.bed(s0 + 0.2, s1 - 0.2, 22.9, 24.6, 0.04); for (let s = s0; s <= s1 + 0.1; s += (s1 - s0) / Math.max(1, Math.round((s1 - s0) / 7))) k.pier(s, 22.6, 0.85, 0.3); } }
+    else for (let s = -14.8; s < -5.8; s += 0.55) { const p = P(s, 4.7 + (Math.round(s * 7) % 3) * 0.12); spiky(m, p[0], p[1], 0.5, Math.round(s * 9), [0.3, 0.44, 0.16]); }
   } else if (l.id === 'balme') {
     balmeSquare(m, ps, fit ?? fitSquare(ps, [])); balmeCourt(m, ps);
+    if (Mesh.sheet) { const k = kitOn(m, (s, o) => at(ps, s, o), 5); for (const e of [-1, 1]) { k.bed(e * 20.5, e * 36.5, 0.35, 2.3, 0.05); k.bed(e * 9.6, e * 19.5, 2.05, 3.7, 0.05); k.planter(e * 4.2, 5.7, 0.11, 1.2); k.lamp(e * 9.6, 9.6, 0.1, 3.4); k.bench(e * 9.4, 13, 0.1); } }
   } else if (l.id === 'greathall') {
     slab(-19, 32, 7, 30, 0.1, [0.84, 0.77, 0.67], 23); slab(-6, 6, 5.6, 7.4, 0.11, [0.84, 0.77, 0.67], 23);
     for (const s of [-13, 13]) block(s - 1.3, s + 1.3, 26, 27.3, 0.95, [0.93, 0.92, 0.89]);
@@ -86,6 +92,8 @@ export function garden(m: Mesh, l: Landmark, ps: Pose, fit?: Fit) {
     for (const [s, o] of [[-9.5, 27], [-16, 24], [10, 27.4], [17, 25]]) { const p = P(s, o); shrub(m, p[0], p[1], 0.9, Math.round(s + 20), true); }
     for (const s of [-9.8, 9.8]) { const p = P(s, 7.6); spiky(m, p[0], p[1], 2.2, s, [0.3, 0.44, 0.18]); }
     tall(29, 14, 8.5);
+    if (Mesh.sheet) { const k = kitOn(m, P, 9); for (const e of [-1, 1]) { k.bed(e * 7.6, e * 15, 7.5, 9.1, 0.12); k.planter(e * 5.2, 8.3, 0.1, 1.25); k.lamp(e * 7, 16, 0.1, 3.6); k.lamp(e * 7, 26, 0.1, 3.6); k.box(e * 11.4, e * 14.6, 26, 27.3, 0.1, 0.99, WALL, 28); k.bench(e * 16.5, 18, 0.1); k.box(e * 7.2, e * 7.45, 9.6, 25, 0.1, 0.16, BAND); }
+      k.box(-18.6, -9, 29.4, 29.8, 0, 0.6, WALL, 28); k.cope(-18.6, -9, 29.33, 29.87, 0.6); k.bed(-18.4, -9.2, 30, 31.7, 0.05); k.box(9, 31.6, 29.4, 29.8, 0, 0.6, WALL, 28); k.cope(9, 31.6, 29.33, 29.87, 0.6); k.bed(9.2, 31.4, 30, 31.7, 0.05); for (const s of [-18.6, -9, 9, 20.3, 31.6]) k.pier(s, 29.6, Math.abs(s) === 9 ? 1.25 : 0.85, 0.32); for (const e of [-1, 1]) { k.lamp(e * 9, 29.6, 1.38, 1.7); k.grow(e * 14, 20.5, 'frangi', 5); } }
   }
 }
 

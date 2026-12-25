@@ -6,9 +6,10 @@ import { Scene, sunMatrix } from './render';
 import { RealRenderer, View } from './real';
 import { PbrRenderer } from './pbr';
 import { ball } from './flora';
+import { forecourt, skirt } from './grounds';
 import { Sheets, loadSurfaces } from './surfaces';
 import { COL, polygon, topiary, shrub, palm, gardenBed, croton, hedge, stoneWall, lilyPond } from './environment';
-import { isBlock, longest } from './legon';
+import { gatehouse, isBlock, longest } from './legon';
 import { groundMap, plant, Scatter } from './scatter';
 import type { World, WorldBuilding } from './layer';
 import { Hill, breaks, buildHill, cutAt, findHill, footLift, heightAt, hillTrees, inHill, keepOff, median, theatreRing } from './hill';
@@ -158,10 +159,11 @@ export function startWalk(opts: WalkOptions) {
     const u: P2 = [(q[0] - a[0]) / L, (q[1] - a[1]) / L], n: P2 = [u[1], -u[0]];
     if (!b.hero) { // Legon forecourt: slabs up to the arches, hedges under the shutters, crotons and a stone terrace wall
       const P = (s: number, d: number): P2 => [a[0] + u[0] * (L / 2 + s) + n[0] * d, a[1] + u[1] * (L / 2 + s) + n[1] * d];
-      const free = (p: P2, r: number) => !w.buildings.some(o => o !== b && inside(p[0], p[1], o)) && !w.roads.some(rd => rd.pts.some((x, i) => i && segDist(p[0], p[1], rd.pts[i - 1], x).d < (rd.cls === 'path' ? 1.6 : 6.4) + r));
+      const free = (p: P2, r: number) => !w.buildings.some(o => o !== b && !o.key.startsWith('porch:') && inside(p[0], p[1], o)) && !w.roads.some(rd => rd.pts.some((x, i) => i && segDist(p[0], p[1], rd.pts[i - 1], x).d < (rd.cls === 'path' ? 1.6 : 6.4) + r));
       let depth = 0; while (depth < 14 && free(P(0, depth + 2), 0) && free(P(-6, depth + 2), 0) && free(P(6, depth + 2), 0)) depth += 2;
       const half = isBlock(b.levels, b.area) ? L / 2 : Math.min(L - 3, (L > 26 ? 5 : 3) * 3.7) / 2;
       if (depth >= 2) paved.push([P(-Math.min(half, 7), 0), P(Math.min(half, 7), 0), P(Math.min(half, 7), depth), P(-Math.min(half, 7), depth)]);
+      if (Mesh.sheet) { const g = hill?.garden, own = (p: P2, r: number) => free(p, r) && !(g && inHill(hill, p[0], p[1])) && !(square && inSquare(square.pose, square.fit, p[0], p[1])); forecourt(m, P, { left: L / 2, right: L / 2, half, depth: g && inHill(hill, P(0, 6)[0], P(0, 6)[1]) ? 0 : depth, seed: b.seed, block: isBlock(b.levels, b.area), out: gatehouse(L, b.levels, b.area)?.out || 0, free: own }); return skirt(m, ring, e, b.seed, own); }
       if (depth >= 2) polygon(m, [P(-Math.min(half, 7), 0.3), P(Math.min(half, 7), 0.3), P(Math.min(half, 7), depth), P(-Math.min(half, 7), depth)], 0.05, SLAB, 23);
       if (half < L / 2 - 2) for (const k of [-1, 1]) hedge(m, P(k * (half + 0.8), 0.9), P(k * (L / 2 - 0.6), 0.9), 0.42);
       for (const k of [-1, 1]) { const c = P(k * (Math.min(half, 7) + 1), 2.2); if (free(c, 0)) { croton(m, c[0], c[1], 0.7, b.seed + k + 1); }
@@ -174,6 +176,7 @@ export function startWalk(opts: WalkOptions) {
     const clear = (p: P2, r: number) => !w.buildings.some(o => o !== b && inside(p[0], p[1], o)) && !w.roads.some(rd => rd.cls !== 'path' && rd.pts.some((x, i) => i && segDist(p[0], p[1], rd.pts[i - 1], x).d < r + 3));
     let depth = 0; while (depth < 18 && clear(at(0, depth + 3), 0)) depth += 3;
     if (depth >= 6) polygon(m, [at(-7, 0), at(7, 0), at(7, depth), at(-7, depth)], 0.035, [0.85, 0.72, 0.54], 14);
+    if (Mesh.sheet) { forecourt(m, at, { left: c, right: L - c, half: 5.4, depth: Math.min(depth, 14), seed: b.seed, bare: true, free: (p, r) => clear(p, Math.max(0, r - 1)) }); for (const side of [-1, 1]) { const p = at(side * 6.6, 2.6); topiary(m, p[0], p[1], 5.4, side + 3); } return skirt(m, ring, e, b.seed, (p, r) => clear(p, r)); }
     for (const side of [-1, 1]) {
       let p = at(side * 5.8, 3); if (clear(p, 1)) topiary(m, p[0], p[1], 6.2, side + 3);
       p = at(side * 7, 5); if (clear(p, 1)) shrub(m, p[0], p[1], 1.2, side + 5, true);

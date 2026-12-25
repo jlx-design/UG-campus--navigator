@@ -5,6 +5,7 @@
 // The look follows the reference images; dimensions come from the map outline and are not surveyed.
 import { Mesh, V3, RGB, P2, earcut, inset, cleanRing, area2 } from './mesh';
 
+import { eaves } from './legon';
 const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
 const sh = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
 export type Hero = 'jna' | 'sey' | 'atrium';
@@ -25,7 +26,7 @@ function frame(a: P2, b: P2) {
   return { L, u, n, P };
 }
 type Pf = (s: number, z: number, d: number) => V3;
-const rect = (m: Mesh, P: Pf, s0: number, s1: number, z0: number, z1: number, d: number, c: RGB, mat = 2) => m.quad(P(s0, z0, d), P(s1, z0, d), P(s1, z1, d), P(s0, z1, d), c, mat);
+const rect = (m: Mesh, P: Pf, s0: number, s1: number, z0: number, z1: number, d: number, c: RGB, mat = 2) => { const n = Math.max(1, Math.ceil((s1 - s0) / 9)); for (let i = 0; i < n; i++) { const a = s0 + ((s1 - s0) * i) / n, b = s0 + ((s1 - s0) * (i + 1)) / n; m.quad(P(a, z0, d), P(b, z0, d), P(b, z1, d), P(a, z1, d), c, mat); } }; // long walls in shorter pieces: very thin triangles draw badly
 /** Recessed opening: reveals + back panel. */
 function hole(m: Mesh, P: Pf, s0: number, s1: number, z0: number, z1: number, D: number, wall: RGB, back: RGB, backMat = 0) {
   m.quad(P(s0, z0, 0), P(s0, z0, -D), P(s0, z1, -D), P(s0, z1, 0), sh(wall, 0.8), 2);
@@ -97,6 +98,7 @@ function hallWall(m: Mesh, f: ReturnType<typeof frame>, levels: number, top: num
       rect(m, P, s + 0.05, s + 0.75, f0 * F + 1.45, f0 * F + 1.55, 0.015, pal.dark, 0); rect(m, P, s + 1.45, s + 2.15, f0 * F + 1.45, f0 * F + 1.55, 0.015, pal.dark, 0); }
     else for (let k = 0; k < units; k++) { if (k === entU) continue; const s = m0 + k * unit + 6.1; for (const ds of [0.0, 0.75]) rect(m, P, s + ds + 0.2, s + ds + 0.58, 2.2, 2.55, 0.015, pal.dark, 0); }
   }
+  if (Mesh.leafy && Mesh.sheet) { const tr = sh(pal.trim, 0.93), bar = (s0: number, s1: number, z: number, t: number, d: number) => m.box(P(s0, z, 0), [f.u[0], f.u[1], 0], [f.n[0], f.n[1], 0], s1 - s0, d, t, tr, 31, true, true), c0 = entU >= 0 ? m0 + entU * unit : L, c1 = entU >= 0 ? c0 + unit : L; for (let q = 1; q < levels; q++) { bar(0, c0, q * F - 0.06, 0.12, 0.06); if (c1 < L) bar(c1, L, q * F - 0.06, 0.12, 0.06); } bar(0, c0, PL, 0.06, 0.1); if (c1 < L) bar(c1, L, PL, 0.06, 0.1); eaves(m, P, L, top, 0.8, true); }
   // AC unit now and then
   if (seed % 3 === 0 && units > 1) m.box(P(m0 + unit + 6.2, 2 * F + 2.25, 0), [f.u[0], f.u[1], 0], [f.n[0], f.n[1], 0], 0.9, 0.3, 0.6, hex('#ecebe7'), 11);
   if (entU >= 0) { const c = m0 + (entU + 0.5) * unit; hero === 'sey' ? seyEntrance(m, f, c, levels, top, name) : jnaEntrance(m, f, c, levels, top, name); }
