@@ -1,12 +1,12 @@
 // UG Campus Navigator service worker.
 // Caches the static app shell, the pinned map library, and campus map tiles (for offline use).
 // API, auth, routing and AI requests always go to the network and are never cached.
-const VERSION = 'my2xvse3';
+const VERSION = 'my2y883z';
 const ASSETS = '069eb85aef', ASSET_CACHE = 'ugnav-3d-v1';
 const SHELL = `ugnav-shell-${VERSION}`;
 // Paths are relative to the SW's own location, so the app works at a domain root or under a sub-path (GitHub Pages).
 const BASE = new URL('./', self.location).pathname;
-const SHELL_FILES = ['', 'index.html', 'app.js?v=my2xvse3', 'app.css?v=my2xvse3', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'].map(p => BASE + p);
+const SHELL_FILES = ['', 'index.html', 'app.js?v=my2y883z', 'app.css?v=my2y883z', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'].map(p => BASE + p);
 const LIB_HOSTS = ['unpkg.com'];
 
 self.addEventListener('install', e => {
