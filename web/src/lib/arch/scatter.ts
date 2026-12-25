@@ -4,8 +4,9 @@ import { Mesh, P2, RGB, V3 } from './mesh';
 import { COL, croton, hedge, royalPalm, shadeTree } from './environment';
 import type { ArchRenderer, Scene } from './render';
 import type { World } from './layer';
+import { TREES, TreeKind, campusTree, kindFor } from './trees';
 
-type Kind = 'shade0' | 'shade1' | 'shade2' | 'palm' | 'croton' | 'hedge' | 'lamp' | 'car0' | 'car1' | 'car2' | 'car3' | 'car4' | 'grass0' | 'grass1';
+type Kind = TreeKind | 'shade0' | 'shade1' | 'shade2' | 'palm' | 'croton' | 'hedge' | 'lamp' | 'car0' | 'car1' | 'car2' | 'car3' | 'car4' | 'grass0' | 'grass1';
 interface Spot { k: Kind; x: number; y: number; s: number; a: number }
 const CARS: RGB[] = [[0.84, 0.84, 0.83], [0.62, 0.64, 0.67], [0.1, 0.11, 0.13], [0.55, 0.09, 0.08], [0.14, 0.22, 0.42]];
 
@@ -40,7 +41,8 @@ function tuft(m: Mesh, seed: number) {
 }
 function shape(k: Kind, near: boolean): Mesh {
   const m = new Mesh(), was = Mesh.leafy; Mesh.leafy = near;
-  if (k.startsWith('shade')) shadeTree(m, 0, 0, 10, Number(k[5]) + 3);
+  if (k in TREES) campusTree(m, k as TreeKind);
+  else if (k.startsWith('shade')) shadeTree(m, 0, 0, 10, Number(k[5]) + 3);
   else if (k === 'palm') royalPalm(m, 0, 0, 11, 1);
   else if (k === 'croton') { croton(m, 0, 0, 0.8, 0); croton(m, 1.5, 0.3, 0.65, 2); }
   else if (k === 'hedge') hedge(m, [-1.4, 0], [1.4, 0]);
@@ -69,7 +71,7 @@ export class Scatter {
     }
     if (far === this.reach && Math.hypot(x - this.ax, y - this.ay) < 12) return false;
     this.reach = far; this.ax = x; this.ay = y; const lists = new Map<string, number[]>();
-    for (const s of this.spots) { const d = Math.hypot(s.x - x, s.y - y); if (d > far) continue; const key = s.k + (d < near && !/car|lamp/.test(s.k) ? '+' : ''); let l = lists.get(key); if (!l) lists.set(key, (l = [])); l.push(s.x, s.y, s.s, s.a); }
+    for (const s of this.spots) { const d = Math.hypot(s.x - x, s.y - y); if (d > far) continue; const key = s.k + (d < (near && s.k in TREES ? near + 35 : near) && !/car|lamp/.test(s.k) ? '+' : ''); let l = lists.get(key); if (!l) lists.set(key, (l = [])); l.push(s.x, s.y, s.s, s.a); }
     this.rest = [...lists].map(([k, l]) => this.fill(k, l)); this.scenes = [...this.rest, ...this.lawn]; return true;
   }
   clear() { this.spots = []; this.scenes = this.rest = this.lawn = []; this.ax = this.gx = 1e9; this.open = null; }
@@ -95,23 +97,24 @@ export function plant(w: Pick<World, 'roads'>, ground: (x: number, y: number) =>
   const out: Spot[] = []; let q = 4711; const seed = (a: number, b: number) => { q = (Math.abs(Math.round(a) * 73856093 + Math.round(b) * 19349663) % 2147483646) + 1; R(); R(); }; const R = () => ((q = (q * 16807) % 2147483647) / 2147483647), taken = new Set<string>();
   const near = (x: number, y: number) => Math.hypot(x, y) < 620;
   for (const r of w.roads) if (r.cls !== 'path') for (let i = 1; i < r.pts.length; i++) {
-    const a = r.pts[i - 1], b = r.pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1) continue; const u: P2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], dir = Math.atan2(u[1], u[0]), hw = wide(r.cls); seed(a[0] + b[0] + 2 * ox, a[1] + b[1] + 2 * oy);
+    const a = r.pts[i - 1], b = r.pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1) continue; const u: P2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], dir = Math.atan2(u[1], u[0]), hw = wide(r.cls), tree = r.avenue ? 'khaya' : kindFor(Math.round((r.pts[0][0] + ox + r.pts[r.pts.length - 1][0] + ox) / 60) + Math.round((r.pts[0][1] + oy + r.pts[r.pts.length - 1][1] + oy) / 60)); seed(a[0] + b[0] + 2 * ox, a[1] + b[1] + 2 * oy);
     if (r.aisle) { for (let s = 3; s < L - 3; s += 2.7) for (const e of [-1, 1]) { if (R() > 0.62) continue; const x = a[0] + u[0] * s - u[1] * e * 5, y = a[1] + u[1] * s + u[0] * e * 5; if (near(x, y) && ground(x, y) < 4) out.push({ k: `car${Math.floor(R() * 5)}` as Kind, x, y, s: 1, a: dir + (e * Math.PI) / 2 + (R() < 0.5 ? Math.PI : 0) }); } continue; }
     if (r.cls === 'service') { for (let s = 6; s < L - 6; s += 6.5) { if (R() > 0.16) continue; const e = R() < 0.5 ? -1 : 1, x = a[0] + u[0] * s - u[1] * e * (hw + 1), y = a[1] + u[1] * s + u[0] * e * (hw + 1); if (near(x, y) && ground(x, y) < 4) out.push({ k: `car${Math.floor(R() * 5)}` as Kind, x, y, s: 1, a: dir + (e > 0 ? Math.PI : 0) }); } }
     else for (let s = 20; s < L - 10; s += 45) { if (R() > 0.3) continue; const e = R() < 0.5 ? -1 : 1, x = a[0] + u[0] * s + u[1] * e * hw * 0.5, y = a[1] + u[1] * s - u[0] * e * hw * 0.5; if (near(x, y)) out.push({ k: `car${Math.floor(R() * 5)}` as Kind, x, y, s: 1, a: dir + (e > 0 ? 0 : Math.PI) }); }
     // Royal palms line the main roads; side roads mix them with old shade trees and crotons.
-    const avenue = r.cls !== 'service' && r.cls !== 'minor', step = avenue ? 11 : 13; let n = 0;
+    const avenue = r.cls !== 'service' && r.cls !== 'minor', step = avenue ? TREES[tree].gap : 13; let n = 0;
     if (r.avenue) { // a regular line of old trees with lamps between; the second carriageway keeps only its outer side
-      for (let s = 6; s < L; s += 12, n++) for (const e of [-1, 1]) { if (w.roads.some(o => o.avenue && o !== r && o.pts.some((p, j) => { if (!j) return false; const c = o.pts[j - 1], X = a[0] + u[0] * s, Y = a[1] + u[1] * s, dx = p[0] - c[0], dy = p[1] - c[1], t = Math.max(0, Math.min(1, ((X - c[0]) * dx + (Y - c[1]) * dy) / (dx * dx + dy * dy || 1))), qx = c[0] + dx * t - X, qy = c[1] + dy * t - Y, side = (-u[1] * qx + u[0] * qy) * e; return side > 4 && side < 26; }))) continue; const x = a[0] + u[0] * s - u[1] * e * (hw + 5.6), y = a[1] + u[1] * s + u[0] * e * (hw + 5.6), key = `${Math.round(x / 7)},${Math.round(y / 7)}`; if (!near(x, y) || taken.has(key)) continue; taken.add(key); if (ground(x, y) === 4 || ground(x - u[1] * e * 2, y + u[0] * e * 2) > 2 && ground(x, y) > 2) continue; const h = R(); out.push({ k: `shade${n % 3}` as Kind, x, y, s: 1.02 + h * 0.28, a: h * 30 });
+      for (let s = 6; s < L; s += TREES.khaya.gap, n++) for (const e of [-1, 1]) { if (w.roads.some(o => o.avenue && o !== r && o.pts.some((p, j) => { if (!j) return false; const c = o.pts[j - 1], X = a[0] + u[0] * s, Y = a[1] + u[1] * s, dx = p[0] - c[0], dy = p[1] - c[1], t = Math.max(0, Math.min(1, ((X - c[0]) * dx + (Y - c[1]) * dy) / (dx * dx + dy * dy || 1))), qx = c[0] + dx * t - X, qy = c[1] + dy * t - Y, side = (-u[1] * qx + u[0] * qy) * e; return side > 4 && side < 26; }))) continue; const x = a[0] + u[0] * s - u[1] * e * (hw + 5.6), y = a[1] + u[1] * s + u[0] * e * (hw + 5.6), key = `${Math.round(x / 7)},${Math.round(y / 7)}`; if (!near(x, y) || taken.has(key)) continue; taken.add(key); if (ground(x, y) === 4 || ground(x - u[1] * e * 2, y + u[0] * e * 2) > 2 && ground(x, y) > 2) continue; const h = R(); out.push({ k: tree, x, y, s: 0.88 + h * 0.2, a: h * 30 });
         if (n % 3 === 1) { const X = a[0] + u[0] * (s + 6) - u[1] * e * (hw + 2.6), Y = a[1] + u[1] * (s + 6) + u[0] * e * (hw + 2.6); if (ground(X, Y) < 4) out.push({ k: 'lamp', x: X, y: Y, s: 1.1, a: dir + (e > 0 ? -Math.PI / 2 : Math.PI / 2) }); } }
       continue; }
     for (let s = 5; s < L; s += step, n++) for (const e of [-1, 1]) {
       const off = hw + 3.8, x = a[0] + u[0] * s - u[1] * e * off, y = a[1] + u[1] * s + u[0] * e * off, key = `${Math.round(x / 8)},${Math.round(y / 8)}`; if (!near(x, y) || taken.has(key)) continue; taken.add(key);
       const c = [x + u[1] * -e * 2.6, y + u[0] * e * 2.6] as P2; if (ground(x, y) === 4 || ground(c[0], c[1]) > 1) continue; const h = R();
       if (h < 0.09) out.push({ k: 'lamp', x, y, s: 1, a: dir + (e > 0 ? -Math.PI / 2 : Math.PI / 2) });
-      else if (avenue ? n % 3 !== 2 : n % 4 === 1) out.push({ k: 'palm', x, y, s: 0.85 + h * 0.35, a: h * 40 });
+      else if (avenue) out.push({ k: tree, x: c[0], y: c[1], s: 0.86 + h * 0.24, a: h * 40 });
+      else if (n % 4 === 1) out.push({ k: 'palm', x, y, s: 0.85 + h * 0.35, a: h * 40 });
       else if (n % 4 === 3) { out.push({ k: 'croton', x, y, s: 0.9 + h * 0.3, a: dir }, { k: 'hedge', x: x - u[0] * 3.4, y: y - u[1] * 3.4, s: 1, a: dir }); }
-      else out.push({ k: `shade${Math.floor(h * 2.99)}` as Kind, x: c[0], y: c[1], s: 0.72 + h * 0.5, a: h * 30 });
+      else out.push({ k: tree, x: c[0], y: c[1], s: 0.7 + h * 0.3, a: h * 30 });
     }
   }
   // Open land: thick where the map shows woods, loose clumps elsewhere, open lawns left clear.

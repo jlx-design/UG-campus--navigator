@@ -35,7 +35,7 @@ export function findHill(w: Pick<World, 'buildings' | 'roads' | 'places' | 'toLo
   // The longest open stretch between the hall and the avenue.
   const clear = (x: number, d: number, pad: number) => !w.buildings.some(b => !b.hidden && Math.abs(b.cx - x) < b.r + 4 && inside(x, y + d, b.outer)) && !w.roads.some(r => r.cls !== 'path' && r.pts.some((p, i) => i && seg([x, y + d], r.pts[i - 1], p) < pad));
   let best = [0, 0], from: number | null = null; for (let x = xh + 2; x < xh + 230; x += 2) { const ok = clear(x, 0, 7) && clear(x, 9, 5) && clear(x, -9, 5); if (ok && from === null) from = x; if (!ok || x + 2 >= xh + 230) { if (from !== null && x - from > best[1] - best[0]) best = [from, x - 2]; from = null; } }
-  let L = best[1] - best[0], garden: Hill['garden'] = null; if (L < 44) return null; if (L > 170) { best[1] = best[0] + 170; L = 170; }
+  let L = best[1] - best[0], garden: Hill['garden'] = null; if (L < 44) return null; if (L > 140) { best[1] = best[0] + 140; L = 140; }
   let W = 32; for (let x = best[0] + 2; x < best[1]; x += 4) for (const e of [-1, 1]) for (let d = 9; d < W; d += 1.5) if (!clear(x, d * e, 5)) { W = d - 1; break; }
   if (W >= 11) garden = { x: best[1], y, L, W };
   const h = Math.min(16, L * (TOP - FOOT) * 0.2), climbs = [{ a: best[1] - L * FOOT, b: best[1] - L * TOP, h }];
@@ -93,7 +93,7 @@ export function buildHill(m: Mesh, h: Hill) {
       const line = (t: number, s: number, T: number, S: number) => { const n = Math.max(1, Math.round(Math.hypot(T - t, S - s) / 1.1)); for (let k = 0; k <= n; k++) bush(t + ((T - t) * k) / n, s + ((S - s) * k) / n, H + 0.1, 0.46, k + t, [0.27, 0.42, 0.16]); };
       line(h0 + 0.7, s0 + 0.7, h0 + 0.7, s1 - 0.7); line(h1 - 0.7, s0 + 0.7, h1 - 0.7, s1 - 0.7); line(h0 + 1.6, s0 + 0.7, h1 - 1.6, s0 + 0.7); line(h0 + 1.6, s1 - 0.7, h1 - 1.6, s1 - 0.7); for (let s = s0 + 3; s < s1 - 2; s += 3.4) bush((h0 + h1) / 2, s, H + 0.1, 0.8, s, Math.round(s) % 2 ? [0.52, 0.26, 0.17] : [0.62, 0.58, 0.2]); }
     // The tall red stone wall with three arched niches.
-    const T = z.wall, HW = 3.6, D = 1.3, q = Math.min(1.5, w * 0.16), cs = [-w * 0.55, 0, w * 0.55], spring = 1.9, back = T + 0.75; let s = -w;
+    const T = z.wall, HW = 2.7, D = 1.3, q = Math.min(1.25, w * 0.16), cs = [-w * 0.55, 0, w * 0.55], spring = 1.2, back = T + 0.75; let s = -w;
     for (const k of cs) { box(T, T + D, s, k - q, H - 0.2, H + HW, STONE, 28); s = k + q; const A = 10, arc = (i: number): [number, number] => [k - q * Math.cos((i / A) * Math.PI), H + spring + q * Math.sin((i / A) * Math.PI)];
       m.quad(P(back, k + q, H), P(back, k - q, H), P(back, k - q, H + HW), P(back, k + q, H + HW), [0.4, 0.27, 0.21], 28); box(T + 0.1, back, k - q, k + q, H, H + 0.55, COPE);
       m.quad(P(T, k - q, H), P(back, k - q, H), P(back, k - q, H + spring), P(T, k - q, H + spring), STONE, 28); m.quad(P(back, k + q, H), P(T, k + q, H), P(T, k + q, H + spring), P(back, k + q, H + spring), STONE, 28);

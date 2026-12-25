@@ -5,6 +5,7 @@ import { Mesh, P2, RGB, area2 } from './mesh';
 import { buildSimple, prepareRings, setSignPainter, STYLES, Kind } from './building';
 import { buildLegon, gatehouse, isBlock, isOld } from './legon';
 import { inSquare, squareTrees } from './square';
+import { TREES } from './trees';
 import { at, garden, landmarkFor, getBytes, LANDMARKS, placeModel, SHEET_URL, Site, swapIn } from './models';
 import { buildHero, setHeroSigns, Hero } from './heroes';
 import { ArchRenderer, Scene, sunMatrix } from './render';
@@ -101,7 +102,8 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
     const def = b.kind === 'hall' ? 4 : b.kind === 'service' ? 1 : b.area > 600 ? 3 : 2;
     b.levels = h > 6.5 ? Math.min(10, Math.round(h / FLOOR)) : def;
     // The older halls are two or three storeys round courtyards; only the newer halls share the Jean Nelson Aka design.
-    b.old = isOld(b.name); if (b.old) { b.kind = 'hall'; b.levels = Math.min(b.levels, /sarbah/i.test(b.name!) ? 3 : 2); }
+    b.old = isOld(b.name); if (b.old) { b.kind = 'hall'; b.levels = Math.min(b.levels, /sarbah|commonwealth/i.test(b.name!) ? 3 : 2); if (/commonwealth/i.test(b.name!)) b.levels = 3; }
+    if (/^legon hall annex/i.test(b.name || '') && h <= 6.5) { b.kind = 'hall'; b.levels = 5; } // published: annexes of five floors
     if (b.kind === 'hall' && !b.holes.length && b.area > 250 && /\b(sey|nelson|limann|kwapong)\b/i.test(b.name || '')) b.hero = /\bsey\b/i.test(b.name!) ? 'sey' : 'jna';
   }
 
@@ -163,7 +165,7 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
   function buildTrees(list: B[]) {
     const c = centre(), shift = (r: P2[]): P2[] => r.map(p => [p[0] - c[0], p[1] - c[1]]);
     const w = { roads: readRoads(700).map(r => ({ ...r, pts: shift(r.pts) })), areas: readAreas().map(a => ({ ...a, ring: shift(a.ring) })), buildings: list.filter(b => Math.hypot(b.cx - c[0], b.cy - c[1]) < 720).map(b => ({ ...b, outer: shift(b.outer), holes: [], cx: b.cx - c[0], cy: b.cy - c[1] })) };
-    const taken = groundMap(w, inRing); scatter!.clear(); scatter!.spots = plant(w, taken, k => (k === 'primary' || k === 'secondary' ? 4.5 : k === 'tertiary' ? 4 : k === 'minor' ? 3.2 : 2.2), c[0], c[1], 520).map(s => ({ ...s, x: s.x + c[0], y: s.y + c[1] }));
+    const taken = groundMap(w, inRing); scatter!.clear(); scatter!.spots = plant(w, taken, k => (k === 'primary' || k === 'secondary' ? 4.5 : k === 'tertiary' ? 4 : k === 'minor' ? 3.2 : 2.2), c[0], c[1], 520).map(s => ({ ...s, x: s.x + c[0], y: s.y + c[1], s: s.k in TREES ? s.s * 0.7 : s.s })); // shorter here, so they do not hide the buildings
     for (const b of list) if (b.site) { const { l, pose, fit } = b.site, o = at(pose, l.door, 0); // keep entrances clear; the library has its own trees
       scatter!.spots = scatter!.spots.filter(s => { if (fit) return !inSquare(pose, fit, s.x, s.y); const x = s.x - o[0], y = s.y - o[1], f = x * pose.n[0] + y * pose.n[1]; return /car|lamp|croton|hedge/.test(s.k) || f < 0 || f > l.stand + 6 || Math.abs(x * pose.n[1] - y * pose.n[0]) > 16; });
       if (fit) scatter!.spots.push(...squareTrees(pose, fit).filter(s => inSquare(pose, fit, s.x, s.y) || taken(s.x - c[0], s.y - c[1]) < 3)); }
