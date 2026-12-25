@@ -1,11 +1,12 @@
 // UG Campus Navigator service worker.
 // Caches the static app shell, the pinned map library, and campus map tiles (for offline use).
 // API, auth, routing and AI requests always go to the network and are never cached.
-const VERSION = 'my2wzwj7';
+const VERSION = 'my2xvse3';
+const ASSETS = '069eb85aef', ASSET_CACHE = 'ugnav-3d-v1';
 const SHELL = `ugnav-shell-${VERSION}`;
 // Paths are relative to the SW's own location, so the app works at a domain root or under a sub-path (GitHub Pages).
 const BASE = new URL('./', self.location).pathname;
-const SHELL_FILES = ['', 'index.html', 'app.js?v=my2wzwj7', 'app.css?v=my2wzwj7', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'].map(p => BASE + p);
+const SHELL_FILES = ['', 'index.html', 'app.js?v=my2xvse3', 'app.css?v=my2xvse3', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'].map(p => BASE + p);
 const LIB_HOSTS = ['unpkg.com'];
 
 self.addEventListener('install', e => {
@@ -15,7 +16,7 @@ self.addEventListener('install', e => {
 });
 self.addEventListener('message', e => { if (e.data === 'skipWaiting') self.skipWaiting(); });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('ugnav-shell-') && k !== SHELL).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('ugnav-shell-') && k !== SHELL).map(k => caches.delete(k)))).then(() => caches.open(ASSET_CACHE)).then(c => c.keys().then(rs => Promise.all(rs.filter(r => new URL(r.url).searchParams.get('v') !== ASSETS).map(r => c.delete(r))))).then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', e => {
@@ -25,6 +26,11 @@ self.addEventListener('fetch', e => {
   // Navigation: network first, fall back to cached shell when offline.
   if (req.mode === 'navigate' && url.origin === location.origin) {
     e.respondWith(fetch(new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' })).catch(() => caches.match(BASE + 'index.html')));
+    return;
+  }
+  // 3D surfaces, models and pictures: the address carries their own version, so one download lasts across app updates.
+  if (url.origin === location.origin && url.searchParams.get('v') === ASSETS && /\/(tex|models|photos)\//.test(url.pathname)) {
+    e.respondWith(caches.open(ASSET_CACHE).then(async c => (await c.match(req)) || fetch(req).then(r => { if (r.ok) c.put(req, r.clone()); return r; })));
     return;
   }
   // Same-origin static assets: stale-while-revalidate.
