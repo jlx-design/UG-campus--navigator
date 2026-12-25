@@ -4,11 +4,14 @@ import { Mesh, P2, V3, RGB } from './mesh';
 import { buildSimple, STYLES } from './building';
 import { Scene, sunMatrix } from './render';
 import { RealRenderer, View } from './real';
+import { PbrRenderer } from './pbr';
+import { ball } from './flora';
+import { Sheets, loadSurfaces } from './surfaces';
 import { COL, polygon, topiary, shrub, palm, gardenBed, croton, hedge, stoneWall, lilyPond } from './environment';
 import { isBlock, longest } from './legon';
 import { groundMap, plant, Scatter } from './scatter';
 import type { World, WorldBuilding } from './layer';
-import { Hill, breaks, buildHill, cutAt, findHill, heightAt, hillTrees, inHill, keepOff, median, theatreRing } from './hill';
+import { Hill, breaks, buildHill, cutAt, findHill, footLift, heightAt, hillTrees, inHill, keepOff, median, theatreRing } from './hill';
 import { heart } from './hallcourt';
 import { Fit, inSquare, pushOut, squareTrees } from './square';
 import { LANDMARKS, SHEET_URL, at, garden, getBytes, landmarkFor, placeModel, swapIn, Pose } from './models';
@@ -86,7 +89,7 @@ export function startWalk(opts: WalkOptions) {
   const cv = $<HTMLCanvasElement>('.wk-3d'), mini = $<HTMLCanvasElement>('.map'), mc = mini.getContext('2d')!, where = $('.where'), knob = $('.knob'), stick = $('.stick'), runBtn = $('.run'), courtBtn = $('.court'), list = $('.list'), rows = $('.rows'), busy = $('.busy'), search = $<HTMLInputElement>('input');
   const gl = (cv.getContext('webgl2', { antialias: false, alpha: false }) || cv.getContext('webgl', { antialias: true, alpha: false })) as WebGLRenderingContext | null;
 
-  let R: RealRenderer, scatter: Scatter, world: World | null = null, items: Item[] = [], statics: Scene[] = [], models = new Map<string, ArrayBuffer>(), SUN = SUN0, scale = 1.5, slow = 20, seenFrames = 0, prev = 0, beacon: Scene | null = null;
+  let R: RealRenderer | PbrRenderer, fine: PbrRenderer | null = null, foot = 0, shades = [[1e9, 1e9, 0], [1e9, 1e9, 0]], scatter: Scatter, world: World | null = null, items: Item[] = [], statics: Scene[] = [], models = new Map<string, ArrayBuffer>(), SUN = SUN0, scale = 1.5, slow = 20, seenFrames = 0, prev = 0, beacon: Scene | null = null;
   let px = 0, py = 0, face = 0, yaw = 0, pitch = 0, run = false, phase = 0, moving = false;
   let mx = 0, my = 0, stopped = false, raf = 0, last = 0, light: number[] = [], shadowX = 1e9, shadowY = 1e9, shadowYaw = 0,  lodAt = 0, hudAt = 0, dest = opts.destination || null, destXY: P2 | null = null;
   const keys = new Set<string>();
@@ -263,7 +266,7 @@ export function startWalk(opts: WalkOptions) {
   }
   function passThrough() {
     if (!gate || !world) return; const { b, into } = gate, { c, n } = front(b);
-    if (into) { const k = court(b), d = Math.min(k.r - 1.6, 11); [px, py] = collide(k.p[0] + n[0] * d, k.p[1] + n[1] * d, world.buildings); face = yaw = Math.atan2(k.p[0] - px, k.p[1] - py); } else { [px, py] = collide(c[0] + n[0] * 9, c[1] + n[1] * 9, world.buildings); face = yaw = Math.atan2(n[0], n[1]); }
+    if (into) { const k = court(b), d = Math.min(k.r - 1.6, 11); [px, py] = collide(k.p[0] + n[0] * d, k.p[1] + n[1] * d, world.buildings); face = yaw = Math.atan2(k.p[0] - px, k.p[1] - py); } else { [px, py] = collide(c[0] + n[0] * 9, c[1] + n[1] * 9, world.buildings); face = yaw = Math.atan2(n[0], n[1]); const g = hill?.garden; if (g && g.x - px > g.L * 0.86 && g.x - px < g.L + 14 && Math.abs(py - g.y) < g.W) { px = g.x - g.L * 0.8 - 0.3; py = g.y; face = yaw = Math.PI / 2; } } // out of the hall: at the head of the garden, looking down the steps
     pitch = -0.08; shadowX = 1e9; findGate();
   }
   function hud() {
@@ -280,7 +283,7 @@ export function startWalk(opts: WalkOptions) {
     if (stopped) return; raf = requestAnimationFrame(frame);
     const dt = Math.min(0.05, (t - last) / 1000 || 0.016); last = t;
     // If the phone struggles, drop the corner shadows first, then the sharpness.
-    if (opts.quality === undefined && world && ++seenFrames > 40) { slow = slow * 0.95 + (t - prev) * 0.05; if (slow > 42 && seenFrames > 100) { seenFrames = 41; slow = 25; if (R.quality > 1) R.quality = 1; else if (scale > 1) scale = 1; } } prev = t;
+    if (opts.quality === undefined && world && ++seenFrames > 40) { slow = slow * 0.95 + (t - prev) * 0.05; if (slow > 42 && seenFrames > 100) { seenFrames = 41; slow = 25; if (R.quality > 1) R.quality = 1; else if (scale > 1.25) scale = 1.25; else if (R.quality > 0) R.quality = 0; else if (scale > 0.8) scale = 0.8; } } prev = t;
     const dpr = Math.min(scale, window.devicePixelRatio || 1), W = Math.round(root.clientWidth * dpr), H = Math.round(root.clientHeight * dpr);
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
     if (!world || !gl) return;
@@ -296,21 +299,25 @@ export function startWalk(opts: WalkOptions) {
     if (t - lodAt > 350) { lodAt = t; updateDetail(25); }
     if (t - hudAt > 120) { hudAt = t; hud(); drawMini(); }
     // Camera at eye height, with a slight step motion.
-    const f = [Math.sin(yaw), Math.cos(yaw)], z = heightAt(hill, px) + 1.7 + (moving ? Math.abs(Math.sin(phase)) * (run ? 0.045 : 0.025) : 0);
+    const f = [Math.sin(yaw), Math.cos(yaw)], z = heightAt(hill, px) + (foot += (footLift(hill, px, py) - foot) * 0.25) + 1.7 + (moving ? Math.abs(Math.sin(phase)) * (run ? 0.045 : 0.025) : 0);
     const eye = [px, py, z], at = [px + f[0] * Math.cos(pitch) * 10, py + f[1] * Math.cos(pitch) * 10, z - Math.sin(pitch) * 10];
-    if (scatter.update(px, py)) shadowX = 1e9;
+    if (scatter.update(px, py, 55, fine && fine.quality < 1 ? 220 : 380)) shadowX = 1e9;
     const seen = statics.filter(s => s.r === undefined || (Math.hypot(s.cx! - px, s.cy! - py) < 420 && (s.cx! - px) * f[0] + (s.cy! - py) * f[1] > -s.r - 12));
-    const reach = 55, visible: Scene[] = [...seen, ...scatter.scenes], casters: Scene[] = [...statics.filter(s => s.r !== undefined && Math.hypot(s.cx! - px, s.cy! - py) < reach + 20 + s.r), ...scatter.scenes];
+    const aspect = W / H, fov = aspect < 1 ? 1.15 : 0.95;
+    const reach = 55, visible: Scene[] = [...seen, ...scatter.ahead(px, py, yaw, Math.atan(Math.tan(fov / 2) * Math.max(aspect, 0.4) * 1.05) + Math.abs(pitch) * 0.5)], casters: Scene[] = [...statics.filter(s => s.r !== undefined && Math.hypot(s.cx! - px, s.cy! - py) < reach + 20 + s.r), ...scatter.scenes];
     for (const it of items) {
       const dx = it.b.cx - px, dy = it.b.cy - py, d = Math.hypot(dx, dy) - it.b.r, s = it.near || it.far; if (!s || d > 600) continue;
       if (d < 90) casters.push(s);
       if (d < 25 || dx * f[0] + dy * f[1] + it.b.r > -12) { s.hi = false; visible.push(s); }
     }
-    if (Math.hypot(px - shadowX, py - shadowY) > 6 || Math.abs(Math.atan2(Math.sin(yaw - shadowYaw), Math.cos(yaw - shadowYaw))) > 0.5) { shadowYaw = yaw; shadowX = px; shadowY = py; const lift = heightAt(hill, px) / SUN[2]; light = sunMatrix(SUN as any, px + f[0] * 20 - SUN[0] * lift, py + f[1] * 20 - SUN[1] * lift, reach); R.shadowPass(casters, light, null, [0, 0, W, H]); }
+    if (fine) { // close shadows follow the walker; the wide ones are redrawn now and then
+      const h = heightAt(hill, px), fresh = shadowX > 1e8; if (fresh) { shades = [[1e9, 1e9, 0], [1e9, 1e9, 0]]; shadowX = px; }
+      const need = (i: number, step: number, r: number, ahead: number) => { const s = shades[i]; if (Math.hypot(px - s[0], py - s[1]) < step && Math.abs(Math.atan2(Math.sin(yaw - s[2]), Math.cos(yaw - s[2]))) < 0.45) return; shades[i] = [px, py, yaw]; const c = [px + f[0] * ahead, py + f[1] * ahead], lit: Scene[] = [...statics.filter(q => q.r !== undefined && Math.hypot(q.cx! - c[0], q.cy! - c[1]) < r + q.r), ...scatter.scenes]; for (const it of items) { const q = it.near || it.far; if (q && Math.hypot(it.b.cx - c[0], it.b.cy - c[1]) < r * 1.4 + it.b.r + 10) lit.push(q); } fine!.shade(i, lit, SUN, [c[0], c[1], h], r); };
+      need(0, 3.5, 26, 17); need(1, 16, 135, 95);
+    } else if (Math.hypot(px - shadowX, py - shadowY) > 6 || Math.abs(Math.atan2(Math.sin(yaw - shadowYaw), Math.cos(yaw - shadowYaw))) > 0.5) { shadowYaw = yaw; shadowX = px; shadowY = py; const lift = heightAt(hill, px) / SUN[2]; light = sunMatrix(SUN as any, px + f[0] * 20 - SUN[0] * lift, py + f[1] * 20 - SUN[1] * lift, reach); R.shadowPass(casters, light, null, [0, 0, W, H]); }
     if (beacon && destXY && Math.hypot(destXY[0] - px, destXY[1] - py) > 120) visible.push(beacon); // the pole only guides from far off
-    const aspect = W / H, fov = aspect < 1 ? 1.15 : 0.95;
-    R.render(visible, viewOf(eye, at, fov, aspect), light, SUN, W, H, reach);
-    api.debug = { x: px, y: py, yaw, buildings: items.length, detailed: items.filter(i => i.near).length };
+    if (fine) { fine.time = (t / 1000) % 3600; fine.renderView(visible, viewOf(eye, at, fov, aspect), SUN, W, H); } else (R as RealRenderer).render(visible, viewOf(eye, at, fov, aspect), light, SUN, W, H, reach);
+    api.debug = { x: px, y: py, yaw, buildings: items.length, detailed: items.filter(i => i.near).length, verts: Math.round((statics.reduce((s, q) => s + q.count, 0) + visible.reduce((s, q) => s + ((q as any).inst ? q.count * (q as any).copies : 0), 0) + items.reduce((s, i) => s + ((i.near || i.far)?.count || 0), 0)) / 1000), draws: [statics.map(q => Math.round(q.count / 1000)), scatter.sizes()], q: R.quality, scale };
   }
 
   // ── Controls ──
@@ -343,13 +350,17 @@ export function startWalk(opts: WalkOptions) {
   const ku = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
   addEventListener('keydown', kd); addEventListener('keyup', ku);
 
+  let before = Mesh.sheet; // what the map was using, put back on exit
   function stop() {
     if (stopped) return; stopped = true; cancelAnimationFrame(raf); removeEventListener('keydown', kd); removeEventListener('keyup', ku);
     try { clearWorld(); scatter.destroy(); gl?.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* context already gone */ }
-    root.remove(); opts.onExit();
+    Mesh.sheet = before; root.remove(); opts.onExit();
   }
   const api = { stop, debug: null as any, jump(x: number, y: number, a: number, p = -0.05) { px = x; py = y; face = yaw = a; pitch = p; shadowX = 1e9; }, get hill() { return hill; } }; // used by the tests
   if (!gl) { busy.textContent = 'This phone cannot show the walking view. Tap Exit.'; busy.style.pointerEvents = 'none'; }
-  else { R = new RealRenderer(gl); scatter = new Scatter(R); if (opts.quality !== undefined) R.quality = Math.min(R.quality, opts.quality); const img = new Image(); img.onload = () => { if (!stopped) R.setPhoto(img); }; img.src = SHEET_URL; raf = requestAnimationFrame(frame); void travel(dest); }
+  else void (async () => { before = Mesh.sheet; let sheets: Sheets | null = null; const g2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext ? gl : null; busy.style.display = 'flex';
+    if (g2) try { sheets = await loadSurfaces(); } catch (e) { console.warn('walk mode: surfaces', e); } if (stopped) return;
+    if (g2 && sheets) try { fine = new PbrRenderer(g2); fine.setSurfaces(sheets); Mesh.sheet = ball; } catch (e) { console.warn('walk mode: plainer drawing', e); fine = null; } if (!fine) Mesh.sheet = null;
+    R = fine || new RealRenderer(gl); scatter = new Scatter(R); if (opts.quality !== undefined) R.quality = Math.min(R.quality, opts.quality); const img = new Image(); img.onload = () => { if (!stopped) R.setPhoto(img); }; img.src = SHEET_URL; raf = requestAnimationFrame(frame); void travel(dest); })();
   return api;
 }

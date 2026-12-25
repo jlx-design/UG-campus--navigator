@@ -1,5 +1,6 @@
 // Campus surroundings: ground surfaces, roads with kerbs and markings, trees, palms, shrubs, garden beds, lamps and benches.
 // All decorative: placed procedurally, not from a survey.
+import { CELL, SPECS, bush, clump, palmTree, tree as grown } from './flora';
 import { Mesh, P2, V3, earcut, cleanRing } from './mesh';
 const C = (h: string): [number, number, number] => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
 export const COL = { grass: C('#7fa452'), asphalt: C('#5b5d61'), kerb: C('#d8d4cc'), line: C('#f1efe6'), paver: C('#c9a982'), soil: C('#9a4a32'), gravel: C('#e9e6df'), trunk: C('#6b4d33'),
@@ -50,6 +51,7 @@ export function topiary(m: Mesh, x: number, y: number, h: number, seed: number) 
 }
 
 export function palm(m: Mesh, x: number, y: number, h: number, seed: number) {
+  if (Mesh.sheet) return palmTree(m, x, y, h, seed, true, false);
   const lean = 0.06; let px = x, py = y;
   for (let i = 0; i < 6; i++) { const z = (i * h) / 6; m.cylinder([px, py, z], 0.21 - i * 0.008, h / 6 + 0.02, C('#93806a'), 9); px += lean * Math.cos(seed); py += lean * Math.sin(seed); }
   const top: V3 = [px, py, h];
@@ -72,12 +74,16 @@ export function palm(m: Mesh, x: number, y: number, h: number, seed: number) {
 }
 
 export function shrub(m: Mesh, x: number, y: number, r: number, seed: number, flowers = false) {
+  if (Mesh.sheet) return bush(m, x, y, 0, r * 1.35, flowers ? [CELL.hibiscus, CELL.ixora, CELL.broad] : [CELL.broad, CELL.light], seed, { n: 14 });
+ 
   m.blob([x, y, r * 0.55], r, [COL.leafA, COL.leafB, COL.leafC][seed % 3], 7, seed, 1, 0.65);
   if (flowers) for (let i = 0; i < 6; i++) { const a = seed + i * 1.1; m.blob([x + Math.cos(a) * r * 0.7, y + Math.sin(a) * r * 0.7, r * (0.75 + 0.2 * (i % 2))], 0.09, i % 2 ? C('#f2f2ea') : C('#e2536a'), 0, i); }
 }
 
 /** Spiky plant (agave / dracaena) */
 export function spiky(m: Mesh, x: number, y: number, h: number, seed: number, col = C('#3f7f5a')) {
+  if (Mesh.sheet) return clump(m, x, y, 0, h * 1.2, h * 1.05, seed % 3 ? CELL.cycad : CELL.fan, seed, 3);
+ 
   for (let i = 0; i < 12; i++) { const a = seed + i * 2.4, t = 0.35 + 0.65 * ((i * 7) % 12) / 12, dx = Math.cos(a) * h * 0.55 * t, dy = Math.sin(a) * h * 0.55 * t;
     const b: V3 = [x, y, 0.05], tip: V3 = [x + dx, y + dy, h * (0.5 + 0.5 * t)], s: V3 = [-Math.sin(a) * 0.05, Math.cos(a) * 0.05, 0];
     m.tri([b[0] - s[0], b[1] - s[1], b[2]], [b[0] + s[0], b[1] + s[1], b[2]], tip, col, 7); m.tri([b[0] + s[0], b[1] + s[1], b[2]], [b[0] - s[0], b[1] - s[1], b[2]], tip, col, 7); }
@@ -112,6 +118,8 @@ export function bench(m: Mesh, x: number, y: number, a: number) {
 
 /** Royal palm: tall smooth pale trunk, green crownshaft and a full head, as along the campus roads. */
 export function royalPalm(m: Mesh, x: number, y: number, h: number, seed: number) {
+  if (Mesh.sheet) return palmTree(m, x, y, h, seed, true, true);
+ 
   const grey = C('#b3aa9b'), rings = 6; for (let i = 0; i < rings; i++) { const t = i / rings, r = 0.2 + 0.09 * Math.sin(Math.PI * (0.25 + t * 0.6)); m.cylinder([x, y, h * t], r, h / rings + 0.01, grey.map(v => v * (0.94 + 0.08 * (i % 2))) as any, 9); }
   m.cylinder([x, y, h], 0.17, 1.3, C('#6f8f45'), 8); const top: V3 = [x, y, h + 1.2];
   for (let i = 0; i < 15; i++) {
@@ -124,6 +132,8 @@ export function royalPalm(m: Mesh, x: number, y: number, h: number, seed: number
 
 /** Broad old shade tree: forked trunk under a wide, layered crown. */
 export function shadeTree(m: Mesh, x: number, y: number, h: number, seed: number) {
+  if (Mesh.sheet) return grown(m, x, y, { ...SPECS.broad, h, trunk: 0.034 * h, R: h * 0.52, size: 0.17 * h }, seed, true);
+ 
   const bark = C('#8c7a66'), leaf = [C('#46702f'), C('#527c33'), C('#3c652c')][seed % 3], R = h * 0.52; m.cylinder([x, y, 0], 0.2 + h * 0.022, h * 0.34, bark, 8);
   for (let i = 0; i < 5; i++) { const a = seed + i * 1.257, d: P2 = [Math.cos(a), Math.sin(a)], r = R * (0.5 + 0.12 * (i % 3)), z = h * (0.66 + 0.07 * (i % 2)), w = 0.1 + h * 0.006, s: P2 = [-d[1] * w, d[0] * w];
     const b0: V3 = [x, y, h * 0.3], b1: V3 = [x + d[0] * r, y + d[1] * r, z]; m.quad([b0[0] - s[0], b0[1] - s[1], b0[2]], [b0[0] + s[0], b0[1] + s[1], b0[2]], [b1[0] + s[0] * 0.5, b1[1] + s[1] * 0.5, b1[2]], [b1[0] - s[0] * 0.5, b1[1] - s[1] * 0.5, b1[2]], bark, 0); m.quad([b0[0], b0[1], b0[2] - w], [b0[0], b0[1], b0[2] + w], [b1[0], b1[1], b1[2] + w * 0.5], [b1[0], b1[1], b1[2] - w * 0.5], bark, 0);
@@ -132,7 +142,9 @@ export function shadeTree(m: Mesh, x: number, y: number, h: number, seed: number
 }
 
 /** Yellow and red croton bushes and clipped hedges. */
-export function croton(m: Mesh, x: number, y: number, r: number, seed: number) { m.blob([x, y, r * 0.75], r, [C('#b7a22e'), C('#8f9a35'), C('#b0652c')][seed % 3], 7, seed, 1, 0.85); }
+export function croton(m: Mesh, x: number, y: number, r: number, seed: number) {
+  if (Mesh.sheet) return bush(m, x, y, 0, r * 1.5, [seed % 3 === 1 ? CELL.hibiscus : CELL.croton], seed, { n: 13 });
+  m.blob([x, y, r * 0.75], r, [C('#b7a22e'), C('#8f9a35'), C('#b0652c')][seed % 3], 7, seed, 1, 0.85); }
 export function hedge(m: Mesh, a: P2, b: P2, r = 0.45) { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(L / (r * 1.4))); for (let i = 0; i <= n; i++) m.blob([a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n, r * 0.9], r, COL.leafC, 7, i + a[0], 1, 0.95); }
 /** Low garden wall of golden-brown stone with a pale coping. */
 export function stoneWall(m: Mesh, a: P2, b: P2, h = 0.75) {

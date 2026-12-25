@@ -15,6 +15,8 @@ export class Mesh {
     t(a, uv[0], uv[3]); t(b, uv[2], uv[3]); t(c, uv[2], uv[1]); t(a, uv[0], uv[3]); t(c, uv[2], uv[1]); t(d, uv[0], uv[1]); this.uv = [0, 0];
   }
   /** Lumpy sphere for foliage. */
+  /** Set once the plant sheet is on the graphics chip: foliage then uses its leaves. */
+  static sheet: ((m: Mesh, c: V3, r: number, col: RGB, seed: number, sx: number, sz: number) => void) | null = null;
   static leafy = false; // walking mode: foliage is built from cards of leaves around a dark core
   blob(c: V3, r: number, col: RGB, mat = 7, seed = 1, sx = 1, sz = 1, level = 2) {
     if (Mesh.leafy && mat === 7) return this.leaves(c, r, col, seed, sx, sz);
@@ -23,6 +25,7 @@ export class Mesh {
     for (const [a, b, d] of ico.f) { const A = f(ico.v[a]), B = f(ico.v[b]), D = f(ico.v[d]); this.v(A, ico.v[a], col, mat); this.v(B, ico.v[b], col, mat); this.v(D, ico.v[d], col, mat); }
   }
   private leaves(c: V3, r: number, col: RGB, seed: number, sx: number, sz: number) {
+    if (Mesh.sheet) { Mesh.leafy = false; this.blob(c, r * 0.6, [col[0] * 0.3, col[1] * 0.32, col[2] * 0.3], 7, seed, sx, sz, 1); Mesh.leafy = true; return Mesh.sheet(this, c, r, col, seed, sx, sz); }
     Mesh.leafy = false; this.blob(c, r * 0.8, [col[0] * 0.5, col[1] * 0.5, col[2] * 0.5], 7, seed, sx, sz, 1); Mesh.leafy = true;
     let q = Math.floor(seed * 7919 + c[0] * 131 + c[1] * 317 + c[2] * 53) | 1; const R = () => { q = Math.imul(q ^ (q >>> 15), 2246822519) ^ (q << 7); return ((q >>> 0) % 100003) / 100003; };
     const size = 0.2 * r + 0.13, count = Math.round(Math.min(120, 46 + 30 * r));

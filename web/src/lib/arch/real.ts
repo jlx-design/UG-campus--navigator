@@ -39,7 +39,7 @@ void main(){ vec3 c = texture(uCol, p).rgb; float ao = 1.0;
   if (uOn > 0.5) { float z = lz(p), s = 0.0, w = 0.0; for (int x = -2; x <= 1; x++) for (int y = -2; y <= 1; y++) { vec2 q = p + (vec2(x, y) + 0.5) * uPx * 2.0; float k = exp(-abs(lz(q) - z) * 14.0 / (0.4 + z * 0.08)) + 1e-4; s += texture(uAO, q).r * k; w += k; } ao = s / w; }
   c *= mix(vec3(1.0), vec3(ao, ao * 0.995, ao * 0.985), 0.9); vec2 e = p - 0.5; c *= 1.0 - 0.22 * dot(e, e); o = vec4(c, 1.0); }`;
 
-const RFS = `#define REAL\n${FS.replace('varying vec2 vUV;', 'varying vec2 vUV; varying float vH;').replace(/uEye( - |, )vW/g, 'uEye$1(vW + vec3(0.0, 0.0, vH))').replace('void main() {', `${SKY}\nvoid main() {`)}`;
+export const RFS = `#define REAL\n${FS.replace('varying vec2 vUV;', 'varying vec2 vUV; varying float vH;').replace(/uEye( - |, )vW/g, 'uEye$1(vW + vec3(0.0, 0.0, vH))').replace('void main() {', `${SKY}\nvoid main() {`)}`;
 /** The same light for the map layer, drawn straight into the map's own picture. */
 export const mapRenderer = (gl: WebGLRenderingContext) => { const r = new ArchRenderer(gl, RFS, RVS, RSVS); r.bias = 0.0011; return r; };
 

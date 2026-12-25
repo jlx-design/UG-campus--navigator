@@ -4,6 +4,7 @@ import { Mesh, P2, RGB, V3 } from './mesh';
 import { COL, croton, hedge, royalPalm, shadeTree } from './environment';
 import type { ArchRenderer, Scene } from './render';
 import type { World } from './layer';
+import { SPECS, palmTree, tree } from './flora';
 import { TREES, TreeKind, campusTree, kindFor } from './trees';
 
 type Kind = TreeKind | 'shade0' | 'shade1' | 'shade2' | 'palm' | 'croton' | 'hedge' | 'lamp' | 'car0' | 'car1' | 'car2' | 'car3' | 'car4' | 'grass0' | 'grass1';
@@ -39,9 +40,11 @@ function tuft(m: Mesh, seed: number) {
     const n: V3 = [Math.cos(b) * 0.25, Math.sin(b) * 0.25, 0.93], P = (k: number, e: number): V3 => [x + Math.cos(b) * lean * k * k + sx * e * (1 - k), y + Math.sin(b) * lean * k * k + sy * e * (1 - k), h * k], g = (k: number): RGB => [c[0] * (0.45 + 0.65 * k), c[1] * (0.45 + 0.65 * k), c[2] * (0.45 + 0.65 * k)];
     const put = (k: number, e: number) => m.v(P(k, e), n, g(k), 26); put(0, -1); put(0, 1); put(0.55, 1); put(0, -1); put(0.55, 1); put(0.55, -1); put(0.55, -1); put(0.55, 1); put(1, 0); }
 }
-function shape(k: Kind, near: boolean): Mesh {
+function shape(k: Kind, lod: number, form = 0): Mesh { const near = lod > 0;
   const m = new Mesh(), was = Mesh.leafy; Mesh.leafy = near;
-  if (k in TREES) campusTree(m, k as TreeKind);
+  if (k in TREES) campusTree(m, k as TreeKind, near, form, lod < 0);
+  else if (Mesh.sheet && k.startsWith('shade')) tree(m, 0, 0, SPECS.broad, Number(k[5]) * 5 + form * 3, near, 0, lod < 0);
+  else if (Mesh.sheet && k === 'palm') palmTree(m, 0, 0, 11, form * 2 + 1, near, true, 0, lod < 0);
   else if (k.startsWith('shade')) shadeTree(m, 0, 0, 10, Number(k[5]) + 3);
   else if (k === 'palm') royalPalm(m, 0, 0, 11, 1);
   else if (k === 'croton') { croton(m, 0, 0, 0.8, 0); croton(m, 1.5, 0.3, 0.65, 2); }
@@ -57,12 +60,13 @@ export class Scatter {
   constructor(private R: ArchRenderer) {}
   /** Where grass blades may stand (set by the walking mode). */
   open: ((x: number, y: number) => boolean) | null = null; private gx = 1e9; private gy = 1e9; private lawn: Scene[] = []; private rest: Scene[] = [];
-  private fill(key: string, l: number[]): Scene {
-    const gl = this.R.gl; let p = this.protos.get(key); if (!p) this.protos.set(key, (p = this.R.upload(shape(key.replace('+', '') as Kind, key.endsWith('+')).data)));
-    let b = this.bufs.get(key); if (!b) this.bufs.set(key, (b = gl.createBuffer()!)); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(l), gl.DYNAMIC_DRAW);
+  private fill(key: string, l: number[], set = ''): Scene {
+    const gl = this.R.gl; let p = this.protos.get(key); if (!p) this.protos.set(key, (p = this.R.upload(shape(key.replace(/[-+#].*/, '') as Kind, key.endsWith('+') ? 1 : key.endsWith('-') ? -1 : 0, Number(key.split('#')[1]?.[0] || 0)).data)));
+    let b = this.bufs.get(set + key); if (!b) this.bufs.set(set + key, (b = gl.createBuffer()!)); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(l), gl.DYNAMIC_DRAW);
     return { ...p, inst: b, copies: l.length / 4, flat: key.startsWith('grass') };
   }
   /** Refills the draw lists around a point: leafy shapes close by, light ones beyond. True when the shadows need redrawing. */
+  private lists: [string, number[]][] = [];
   update(x: number, y: number, near = 55, far = 380) {
     if (this.open && near && Math.hypot(x - this.gx, y - this.gy) > 2.5) { // blades of grass around the walker
       this.gx = x; this.gy = y; const g: number[][] = [[], []], c = 0.36, n = 34;
@@ -71,9 +75,19 @@ export class Scatter {
     }
     if (far === this.reach && Math.hypot(x - this.ax, y - this.ay) < 12) return false;
     this.reach = far; this.ax = x; this.ay = y; const lists = new Map<string, number[]>();
-    for (const s of this.spots) { const d = Math.hypot(s.x - x, s.y - y); if (d > far) continue; const key = s.k + (d < (near && s.k in TREES ? near + 35 : near) && !/car|lamp/.test(s.k) ? '+' : ''); let l = lists.get(key); if (!l) lists.set(key, (l = [])); l.push(s.x, s.y, s.s, s.a); }
-    this.rest = [...lists].map(([k, l]) => this.fill(k, l)); this.scenes = [...this.rest, ...this.lawn]; return true;
+    for (const s of this.spots) { const d = Math.hypot(s.x - x, s.y - y); if (d > far) continue; const key = (Mesh.sheet && (s.k in TREES || /shade|palm/.test(s.k)) ? `${s.k}#${Math.abs(Math.round(s.x * 3.1 + s.y * 1.7)) % 3}` : s.k) + (d < (near && s.k in TREES ? near + 35 : near) && !/car|lamp/.test(s.k) ? '+' : Mesh.sheet && near && d > 140 && (s.k in TREES || /shade|palm/.test(s.k)) ? '-' : ''); let l = lists.get(key); if (!l) lists.set(key, (l = [])); l.push(s.x, s.y, s.s, s.a); }
+    this.lists = [...lists]; this.rest = this.lists.map(([k, l]) => this.fill(k, l)); this.scenes = [...this.rest, ...this.lawn]; return true;
   }
+  private eyeAt = [1e9, 0, 0, 0]; private seenRest: Scene[] = []; private seenOf: Scene[] | null = null;
+  /** Only what stands in front of the walker, with a margin so nothing pops in while turning. */
+  ahead(x: number, y: number, yaw: number, half: number): Scene[] {
+    const e = this.eyeAt, turn = Math.abs(Math.atan2(Math.sin(yaw - e[2]), Math.cos(yaw - e[2])));
+    if (this.seenOf !== this.rest || Math.hypot(x - e[0], y - e[1]) > 4 || turn > 0.12 || Math.abs(half - e[3]) > 0.02) { this.eyeAt = [x, y, yaw, half]; this.seenOf = this.rest; const a = Math.min(3.1, half + 0.2), fx = Math.sin(yaw), fy = Math.cos(yaw), c = Math.cos(a), sn = Math.sin(a);
+      this.seenRest = []; for (const [k, l] of this.lists) { const o: number[] = []; for (let i = 0; i < l.length; i += 4) { const dx = l[i] - x, dy = l[i + 1] - y, f = dx * fx + dy * fy, s = Math.abs(dx * fy - dy * fx); if (a > 1.5 || s * c - f * sn < 13) o.push(l[i], l[i + 1], l[i + 2], l[i + 3]); } if (o.length) this.seenRest.push(this.fill(k, o, 'v')); } }
+    return [...this.seenRest, ...this.lawn];
+  }
+  /** For the tests: what is drawn, in thousands of points. */
+  sizes() { return [...this.lists.map(([k, l]) => [k, l.length / 4, Math.round((l.length / 4) * (this.protos.get(k)?.count || 0) / 1000)])].sort((a: any, b: any) => b[2] - a[2]).slice(0, 14); }
   clear() { this.spots = []; this.scenes = this.rest = this.lawn = []; this.ax = this.gx = 1e9; this.open = null; }
   destroy() { this.clear(); for (const p of this.protos.values()) this.R.free(p); for (const b of this.bufs.values()) this.R.gl.deleteBuffer(b); this.protos.clear(); this.bufs.clear(); }
 }

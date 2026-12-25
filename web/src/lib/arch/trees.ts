@@ -1,5 +1,6 @@
 // The six trees that line Legon's roads, at the average heights and trunk sizes measured in a published campus study
 // (six 600 m plots). Which road has which tree is not published: here each road gets one kind, chosen by its position.
+import { SPECS, tree } from './flora';
 import { Mesh, RGB, V3 } from './mesh';
 
 export const TREES = {
@@ -15,7 +16,8 @@ export type TreeKind = keyof typeof TREES;
 const KINDS = Object.keys(TREES) as TreeKind[];
 export const kindFor = (n: number): TreeKind => KINDS[Math.abs(Math.floor(n)) % KINDS.length];
 
-export function campusTree(m: Mesh, k: TreeKind) {
+export function campusTree(m: Mesh, k: TreeKind, near = true, seed = 1, dim = false) {
+  if (Mesh.sheet) return tree(m, 0, 0, SPECS[k], seed * 7 + 3, near, 0, dim);
   const { h, trunk } = TREES[k];
   const shape: Record<TreeKind, { bole: number; R: number; flat: number; z: number; n: number; q: number; leaf: RGB; bark: RGB }> = {
     khaya: { bole: 0.4, R: 5.6, flat: 0.95, z: 0.62, n: 6, q: 4.1, leaf: [0.19, 0.31, 0.14], bark: [0.46, 0.41, 0.36] },

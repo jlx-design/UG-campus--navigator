@@ -169,8 +169,8 @@ const STRIDE = 48;
 export class ArchRenderer {
   gl: WebGLRenderingContext; main: WebGLProgram; shadow: WebGLProgram; fbo: WebGLFramebuffer | null = null; shadowTex: WebGLTexture | null = null; signTex: WebGLTexture; photoTex: WebGLTexture; size = 2048;
   loc: Record<string, any> = {}; bias = 0.00022;
-  constructor(gl: WebGLRenderingContext, fs = FS, vs = VS, svs = SVS) {
-    this.gl = gl; this.main = compile(gl, vs, fs); this.shadow = compile(gl, svs, SFS); this.loc.aInst = gl.getAttribLocation(this.main, 'aInst'); this.loc.sInst = gl.getAttribLocation(this.shadow, 'aInst');
+  constructor(gl: WebGLRenderingContext, fs = FS, vs = VS, svs = SVS, sfs = SFS) {
+    this.gl = gl; this.main = compile(gl, vs, fs); this.shadow = compile(gl, svs, sfs); this.loc.aInst = gl.getAttribLocation(this.main, 'aInst'); this.loc.sInst = gl.getAttribLocation(this.shadow, 'aInst');
     for (const n of ['aPos', 'aNor', 'aCol', 'aUV']) this.loc[n] = gl.getAttribLocation(this.main, n);
     for (const n of ['uMatrix', 'uLight', 'uSun', 'uEye', 'uShadow', 'uSigns', 'uPhoto', 'uShadowOn', 'uFog', 'uFogFar', 'uHi', 'uDim', 'uBias']) this.loc[n] = gl.getUniformLocation(this.main, n);
     this.loc.sPos = gl.getAttribLocation(this.shadow, 'aPos'); this.loc.sLight = gl.getUniformLocation(this.shadow, 'uLight');

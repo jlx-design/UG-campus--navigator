@@ -10,6 +10,9 @@ import { at, garden, landmarkFor, getBytes, LANDMARKS, placeModel, SHEET_URL, Si
 import { buildHero, setHeroSigns, Hero } from './heroes';
 import { ArchRenderer, Scene, sunMatrix } from './render';
 import { mapRenderer } from './real';
+import { mapPbr } from './pbr';
+import { ball } from './flora';
+import { Sheets, loadSurfaces, smaller } from './surfaces';
 import { groundMap, plant, Scatter } from './scatter';
 import { SignAtlas } from './signs';
 import { COL } from './environment';
@@ -226,13 +229,17 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
     return out;
   }
 
+  let rich: ReturnType<typeof mapPbr> | null = null, fresh: Sheets | null = null;
   const layer = {
     id: LAYER, type: 'custom', renderingMode: '3d',
     onAdd(_m: any, ctx: any) {
-      if (gl !== ctx || !R) { gl = ctx; signs = new SignAtlas(); setSignPainter(signs.get); setHeroSigns(signs.get); R = mapRenderer(ctx); scatter = new Scatter(R); signsDirty = true; }
+      if (gl !== ctx || !R) { gl = ctx; signs = new SignAtlas(); setSignPainter(signs.get); setHeroSigns(signs.get); rich = null; Mesh.sheet = null;
+        if (typeof WebGL2RenderingContext !== 'undefined' && ctx instanceof WebGL2RenderingContext) try { const p = mapPbr(ctx as any); R = p; loadSurfaces().then(s => { if (R === p) { fresh = smaller(s, 512); map.triggerRepaint(); } }).catch(() => { /* plain colours stay */ }); rich = p; } catch (e) { console.warn('3D map: plainer drawing', e); R = mapRenderer(ctx); } else R = mapRenderer(ctx);
+        scatter = new Scatter(R!); signsDirty = true; }
     },
     prerender(ctx: any) {
       if (!R || !active || map.getZoom() < MIN_ZOOM) return;
+      if (fresh && rich === R) { rich.setSurfaces(fresh); fresh = null; Mesh.sheet = ball; for (const b of buildings.values()) { free(b.detail); b.detail = null; } lastKey = ''; schedule(); } // redraw everything with real surfaces and leaves
       const c = centre(); if (Math.hypot(c[0] - shadowAtXY[0], c[1] - shadowAtXY[1]) > 30) shadowDirty = true;
       if (!shadowDirty) return;
       const prevFbo = ctx.getParameter(ctx.FRAMEBUFFER_BINDING), vp = ctx.getParameter(ctx.VIEWPORT);
