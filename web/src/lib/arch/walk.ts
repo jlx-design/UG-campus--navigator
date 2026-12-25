@@ -1,5 +1,6 @@
 // Game-style walk through the campus, seen through the walker's own eyes: joystick, drag to look, building collision,
 // minimap and "go to" list. Scene is built from the same map outlines as the map layer; details are illustrative.
+import { drawStadium, inStadium } from './stadium';
 import { Mesh, P2, V3, RGB } from './mesh';
 import { buildSimple, STYLES } from './building';
 import { Scene, sunMatrix } from './render';
@@ -132,10 +133,11 @@ export function startWalk(opts: WalkOptions) {
     scatter.clear(); scatter.spots = plant(w, ground, wide).filter(s => /lamp|croton|hedge/.test(s.k) || !w.buildings.some(b => { // keep the view of an entrance clear
       if (!b.name || Math.hypot(b.cx - s.x, b.cy - s.y) > b.r + 60) return false; let o: P2, n: P2, d = 24, half = 7; if (b.site) { const { l, pose } = b.site; o = at(pose, l.door, 0); n = pose.n; d = l.stand + 6; half = 16; } else { const e = b.front ?? longest(b.outer), p = b.outer[e], q = b.outer[(e + 1) % b.outer.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; n = [(q[1] - p[1]) / L, -(q[0] - p[0]) / L]; o = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; }
       const x = s.x - o[0], y = s.y - o[1], f = x * n[0] + y * n[1]; return f > 0 && f < d && Math.abs(x * n[1] - y * n[0]) < half; })); 
+    if (w.stadium) { const st = w.stadium; scatter.spots = scatter.spots.filter(s => !inStadium(st, s.x, s.y, 4)); }
     if (square) { const q = square; scatter.spots = [...scatter.spots.filter(s => !inSquare(q.pose, q.fit, s.x, s.y)), ...squareTrees(q.pose, q.fit).filter(s => ground(s.x, s.y) < 3 || inSquare(q.pose, q.fit, s.x, s.y))]; }
     if (hill) { const q = hill; scatter.spots = [...scatter.spots.filter(s => !inHill(q, s.x, s.y)), ...hillTrees(q)]; }
     if (Mesh.sheet) { const k = new Mesh(); for (const s of scatter.spots) if (/shade|khaya|pelto|sass|rain|mille|cork|mango|pine|ashoka/.test(s.k) && Math.hypot(s.x, s.y) < 330) litter(k, s.x, s.y, (s.k === 'khaya' || s.k === 'rain' ? 4.4 : 3) * s.s); if (k.data.length) statics.push(R.upload(cutAt(k.data, breaks(hill)))); } // earth and dry leaves under the trees
-    scatter.open = (x, y) => { if (ground(x, y) > 3 || inHill(hill, x, y) || (square && inSquare(square.pose, square.fit, x, y))) return false; for (const r of w.roads) for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i]; if (segDist(x, y, a, b).d < (r.cls === 'path' ? 1.5 : r.aisle ? 7.6 : wide(r.cls) + 3)) return false; } return !paved.some(p => inRing(x, y, p)); }; Mesh.leafy = true;
+    scatter.open = (x, y) => { if (ground(x, y) > 3 || (w.stadium && inStadium(w.stadium, x, y)) || inHill(hill, x, y) || (square && inSquare(square.pose, square.fit, x, y))) return false; for (const r of w.roads) for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i]; if (segDist(x, y, a, b).d < (r.cls === 'path' ? 1.5 : r.aisle ? 7.6 : wide(r.cls) + 3)) return false; } return !paved.some(p => inRing(x, y, p)); }; Mesh.leafy = true;
     const pond = w.toLocal(-0.1870479, 5.6510737); // listed as Balme Library Fountain; its size is judged from a photo
     if (!square && Math.hypot(pond[0], pond[1]) < 600 && !blocked(pond[0], pond[1])) { const t = new Mesh(); lilyPond(t, pond[0], pond[1], 15, 10); const sc = R.upload(t.data); sc.cx = pond[0]; sc.cy = pond[1]; sc.r = 20; statics.push(sc); }
     Mesh.leafy = false;
@@ -154,6 +156,7 @@ export function startWalk(opts: WalkOptions) {
       for (let i = 0; i < 40; i++) { const t0 = (i / 40) * 6.2832, t1 = ((i + 1) / 40) * 6.2832, c = (t: number, k: number) => P(ms + Math.cos(t) * k, md + Math.sin(t) * k); m.quad(c(t0, rad - w0), c(t0, rad + w0), c(t1, rad + w0), c(t1, rad - w0), white, 0); }
       if (big) { const bw = Math.min(20, (D - C) * 0.3), bd = Math.min(16.5, (B - A) * 0.16); box(A, A + bd, md - bw, md + bw); box(B - bd, B, md - bw, md + bw); }
     }
+    if (w.stadium) { drawStadium(m, w.stadium); }
     if (m.data.length) statics.push(R.upload(cutAt(m.data, breaks(hill))));
   }
 

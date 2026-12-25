@@ -3,6 +3,7 @@
 // Windows, roofs, trees and lamps are illustrative; they are not surveyed.
 import { Mesh, P2, RGB, area2 } from './mesh';
 import { buildSimple, prepareRings, setSignPainter, STYLES, Kind } from './building';
+import { findStadium, inStadium, stands, Stadium } from './stadium';
 import { buildLegon, gatehouse, isBlock, isOld } from './legon';
 import { inSquare, squareTrees } from './square';
 import { TREES } from './trees';
@@ -23,7 +24,7 @@ interface B { key: string; outer: P2[]; holes: P2[][]; cx: number; cy: number; r
 export type WorldBuilding = B;
 export interface World {
   buildings: B[]; roads: { cls: string; pts: P2[]; aisle?: boolean; avenue?: boolean }[]; areas: { kind: 'wood' | 'pitch' | 'water'; ring: P2[] }[]; places: { id: string; name: string; x: number; y: number }[]; directory: ArchPlace[];
-  toLocal: (lng: number, lat: number) => P2; detail: (b: B) => Mesh; signs: () => HTMLCanvasElement;
+  toLocal: (lng: number, lat: number) => P2; detail: (b: B) => Mesh; stadium: Stadium | null; signs: () => HTMLCanvasElement;
 }
 
 const LAYER = 'ug-arch', MIN_ZOOM = 15.5, DETAIL_R = 230, FAR_R = 1100, TREE_R = 400, VERT_BUDGET = 900000;
@@ -107,6 +108,7 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
     // The older halls are two or three storeys round courtyards; only the newer halls share the Jean Nelson Aka design.
     b.old = isOld(b.name); if (b.old) { b.kind = 'hall'; b.levels = Math.min(b.levels, /sarbah|commonwealth/i.test(b.name!) ? 3 : 2); if (/commonwealth/i.test(b.name!)) b.levels = 3; }
     if (/^legon hall annex/i.test(b.name || '')) { b.kind = 'hall'; b.levels = 6; } // five balcony floors over an open ground floor (photos; "five floors" published)
+    if (/^university of ghana business school$/i.test(b.name || '')) b.levels = 3; // described as three storeys
     if (b.kind === 'hall' && !b.holes.length && b.area > 250 && /\b(sey|nelson|limann|kwapong)\b/i.test(b.name || '')) { b.hero = /\bsey\b/i.test(b.name!) ? 'sey' : 'jna'; b.levels = 4; } // published: four halls of four storeys built as one project
   }
 
@@ -333,7 +335,10 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
     // The gatehouses that stand forward of a front are solid too.
     for (const b of [...list]) { if (b.front === undefined || b.hero || landmarkFor(b.name) || !gatehouse(99, b.levels, b.area, b.name)) continue; const p = b.outer[b.front], q = b.outer[(b.front + 1) % b.outer.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]), g = gatehouse(L, b.levels, b.area, b.name); if (!g) continue;
       const u: P2 = [(q[0] - p[0]) / L, (q[1] - p[1]) / L], n: P2 = [u[1], -u[0]], P = (s: number, d: number): P2 => [p[0] + u[0] * (L / 2 + s) + n[0] * d, p[1] + u[1] * (L / 2 + s) + n[1] * d], m = P(0, g.out / 2); list.push({ key: `porch:${b.key}`, outer: [P(-g.half, g.out), P(g.half, g.out), P(g.half, -0.2), P(-g.half, -0.2)], holes: [], cx: m[0], cy: m[1], r: g.half + 1, area: g.half * 2 * g.out, levels: 1, kind: 'generic', seed: 1, hidden: true }); }
-    return { buildings: list, roads, areas: readAreas(), toLocal, detail: detailMesh, signs: () => signs!.canvas,
+    const areas = readAreas(), sp = localPlaces().find(p => /sports stadium/i.test(p.name)), stadium = findStadium(areas, sp && [sp.x, sp.y]);
+    if (stadium) { for (let i = list.length - 1; i >= 0; i--) if (inStadium(stadium, list[i].cx, list[i].cy)) list.splice(i, 1);
+      stands(stadium).forEach((outer, i) => { const cx = outer.reduce((a, p) => a + p[0], 0) / 4, cy = outer.reduce((a, p) => a + p[1], 0) / 4; list.push({ key: `stand:${i}`, outer, holes: [], cx, cy, r: 20, area: 200, levels: 2, kind: 'generic', seed: 1, hidden: true }); }); }
+    return { buildings: list, roads, areas, stadium, toLocal, detail: detailMesh, signs: () => signs!.canvas,
       places: localPlaces(),
       directory: [...places].sort((a, b) => a.name.localeCompare(b.name)) };
   }

@@ -20,10 +20,14 @@ const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.s
 const WHITE = hex('#f8f5ee'), SHADE = hex('#e6e1d6'), BLACK = hex('#1b1716'), SLAT = hex('#2b2421'), RUST = hex('#6b2c20'), RUSTD = hex('#4a1f18'), GLASS = hex('#20262c'), FLOORC = hex('#b9ab98'), STONE = hex('#c39a63'), TILE = hex('#b5573a'), CAP = hex('#cfc7b8');
 const F = 3.3;
 type Pt = (s: number, z: number, d: number) => V3;
-export type Design = 'legon' | 'akuafo' | 'sarbah' | 'annex';
+export type Design = 'legon' | 'akuafo' | 'sarbah' | 'annex' | 'food' | 'nursing' | 'business' | 'ugcs';
 const other = /church|chapel|mosque|library|dinn?ing|joint|field|ict|laundromat|caf|car park|block/i;
 export function designOf(name = ''): Design | undefined {
   if (/^legon hall annex/i.test(name)) return 'annex';
+  if (/^department of nutrition/i.test(name)) return 'food';
+  if (/^school of nursing/i.test(name)) return 'nursing';
+  if (/^university of ghana business school$/i.test(name)) return 'business';
+  if (/computing systems/i.test(name)) return 'ugcs';
   if (/annex/i.test(name) || other.test(name)) return undefined;
   if (/^legon hall\b/i.test(name)) return 'legon';
   if (/^akuafo hall\b/i.test(name) || /^jubilee hall\b/i.test(name)) return 'akuafo'; // handbook: Jubilee was modelled on Akuafo
@@ -119,10 +123,12 @@ export function sarbahHall(m: Mesh, P: Pt, L: number, top: number) {
 }
 
 /** Long balcony block by the road. */
-export function annexWall(m: Mesh, P: Pt, L: number, levels: number, top: number, tint: RGB) {
+export function annexWall(m: Mesh, P: Pt, L: number, levels: number, top: number, tint: RGB, pass: 'start' | 'end' | null = null) {
   const k = kit(m, P), n = Math.max(1, Math.round(L / 3.55)), W = L / n, D = 1.45, up = F + 0.25, H = (top - 0.55 - up) / (levels - 1), G = 1.9;
   // Set-back ground floor: dark folding panels, a few white posts, soffit above
-  k.face(0, L, 0, up, -G, hex('#46403c'), 0); const pn = Math.round(L / 0.62); for (let i = 0; i <= pn; i++) { const s = (L * i) / pn; k.face(Math.max(0, s - 0.03), Math.min(L, s + 0.03), 0.1, up - 0.5, -G + 0.03, hex('#2d2826'), 0); } k.face(0, L, up - 0.5, up, -G + 0.02, SHADE); k.flat(0, L, 0.08, -G, 0.1, FLOORC, 12); k.flat(0, L, up, -G, 0, SHADE, 2, false); k.side(0, 0, up, -G, 0, SHADE, true); k.side(L, 0, up, -G, 0, SHADE, false);
+  const g0 = pass === 'start' ? 2 * W : 0, g1 = pass === 'end' ? L - 2 * W : L; // published: the ground floor held stores and a way through for people on foot
+  if (pass) { const s = pass === 'start' ? g0 : g1; k.side(s, 0, up, -9, -G, WHITE, pass === 'end'); k.flat(Math.min(s, pass === 'start' ? 0 : L), Math.max(s, pass === 'start' ? 0 : L), up, -9, -G, SHADE, 2, false); k.flat(Math.min(s, pass === 'start' ? 0 : L), Math.max(s, pass === 'start' ? 0 : L), 0.08, -9, -G, FLOORC, 12); }
+  k.face(g0, g1, 0, up, -G, hex('#46403c'), 0); const pn = Math.round((g1 - g0) / 0.62); for (let i = 0; i <= pn; i++) { const s = g0 + ((g1 - g0) * i) / pn; k.face(Math.max(0, s - 0.03), Math.min(L, s + 0.03), 0.1, up - 0.5, -G + 0.03, hex('#2d2826'), 0); } k.face(g0, g1, up - 0.5, up, -G + 0.02, SHADE); k.flat(0, L, 0.08, -G, 0.1, FLOORC, 12); k.flat(0, L, up, -G, 0, SHADE, 2, false); k.side(0, 0, up, -G, 0, SHADE, true); k.side(L, 0, up, -G, 0, SHADE, false);
   for (let i = 4; i < n - 1; i += 4) k.bar(i * W - 0.14, i * W + 0.14, 0, up, -0.75, -0.45, WHITE, 2);
   for (let f = 0; f < levels - 1; f++) { const z = up + f * H, rail = z + 0.95, head = z + H - 0.12;
     k.face(0, L, z + 0.2, rail, 0, WHITE); k.face(0, L, z, z + 0.2, -0.04, hex('#8f8b84'), 0); for (let i = 0; i < n; i++) for (let j = 0; j < 7; j++) { const s = (i + (j + 0.3) / 7) * W; k.face(s, s + W * 0.055, z + 0.02, z + 0.18, 0, WHITE, 0); } // row of short drain slots under each parapet

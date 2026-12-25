@@ -4,6 +4,7 @@
 import { Mesh, P2, RGB, V3 } from './mesh';
 import { hallGarden } from './hallcourt';
 import { courtRoof, hipRoof, SignFn, STYLES } from './building';
+import { businessWall, foodWall, hangingStair, leaningEdge, nursingWall } from './depts';
 import { akuafoPorch, akuafoWall, annexWall, blankEnd, Design, designOf, flatTop, gableRoof, legonFront, plainDoor, PORCH, sarbahGable, sarbahHall, sarbahWing } from './halls';
 
 const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
@@ -158,15 +159,19 @@ export function longest(r: P2[]) { let i = 0, best = 0; r.forEach((p, k) => { co
 export function buildLegon(m: Mesh, outer: P2[], holes: P2[][], o: LegonOpts) {
   const levels = Math.max(1, Math.min(10, Math.round(o.levels))), top = levels * F + 0.25, front = o.front ?? longest(outer), block = isBlock(levels, o.area), look = designOf(o.name), long = Math.max(...outer.map((p, i) => Math.hypot(outer[(i + 1) % outer.length][0] - p[0], outer[(i + 1) % outer.length][1] - p[1]))), tint = /annex b/i.test(o.name || '') ? hex('#a5d3b0') : hex('#efc98c');
   const name = (P: Pt, L: number) => { if (o.name && o.sign && L > 5) { const uv = o.sign(o.name); if (uv) board(m, P, Math.min(L - 2, L / 2 + Math.min(L * 0.3, fine() ? 6.6 : 5)), fine() ? (gatehouse(L, levels, o.area, o.name) ? 7.2 : 4.9) : 3.6, uv); } };
-  if (look === 'annex') { outer.forEach((a, i) => { const { L, P } = frame(a, outer[(i + 1) % outer.length]); if (L < 0.3) return; if (L > 18 || L > long * 0.6) annexWall(m, P, L, levels, top, tint); else blankEnd(m, P, L, top); if (i === front) name(P, L); }); flatTop(m, outer, top); return; }
+  if (look === 'annex') { outer.forEach((a, i) => { const { L, P } = frame(a, outer[(i + 1) % outer.length]); if (L < 0.3) return; if (L > 18 || L > long * 0.6) annexWall(m, P, L, levels, top, tint, outer.length === 4 && L > 40 ? (i < 2 ? 'start' : 'end') : null); else blankEnd(m, P, L, top); if (i === front) name(P, L); }); flatTop(m, outer, top); return; }
   const hall = (d: Design, P: Pt, L: number, front: boolean) => {
     if (d === 'legon') { const h = 6.4; if (front && L > 16) { plain(m, P, 0, L / 2 - h, levels, top, o.seed); legonFront(m, P, L / 2 - h, L / 2 + h, top); plain(m, P, L / 2 + h, L, levels, top, o.seed + 3); } else plain(m, P, 0, L, levels, top, o.seed + 1); }
     else if (d === 'akuafo') { akuafoWall(m, P, 0, L, top, front ? L / 2 - 5.4 : -1); if (front && L > 16) akuafoPorch(m, P, L / 2); }
+    else if (d === 'food') foodWall(m, P, L, levels, top, front);
+    else if (d === 'nursing') nursingWall(m, P, L, levels, top, L > long * 0.5, front);
+    else if (d === 'business') businessWall(m, P, L, levels, top, front);
+    else if (d === 'ugcs') { if (front && L > 9) { const c = L / 2; plain(m, P, 0, c - 1.9, levels, top, o.seed); plain(m, P, c + 1.9, L, levels, top, o.seed + 3); kit(m, P).face(c - 1.9, c + 1.9, 0, top, 0, WHITE); plainDoor(m, P, c); if (L > 20 && levels > 1) hangingStair(m, P, L - 8, levels); } else plain(m, P, 0, L, levels, top, o.seed + 1); }
     else if (front && L > 30) { sarbahGable(m, P, 0.6, 9.8, levels, top); kit(m, P).face(0, 0.6, 0, top, 0, WHITE); sarbahWing(m, P, 9.8, L - 9.8, levels, top); sarbahGable(m, P, L - 9.8, L - 0.6, levels, top); kit(m, P).face(L - 0.6, L, 0, top, 0, WHITE); plainDoor(m, P, L / 2); }
     else sarbahWing(m, P, 0, L, levels, top);
   };
   outer.forEach((a, i) => {
-    const b = outer[(i + 1) % outer.length], { L, P } = frame(a, b); if (L < 0.3) return; eaves(m, P, L, top, holes.length ? 0.6 : 1.0, !look); if (look === 'legon') kit(m, P).bar(-0.5, L + 0.5, top - 0.02, top + 0.34, 0, 0.66, hex('#1f1917'));
+    const b = outer[(i + 1) % outer.length], { L, P } = frame(a, b); if (L < 0.3) return; const flat = !holes.length && (look === 'food' || look === 'nursing' || look === 'business'); if (!flat) eaves(m, P, L, top, holes.length ? 0.6 : 1.0, !look); if (look === 'legon') kit(m, P).bar(-0.5, L + 0.5, top - 0.02, top + 0.34, 0, 0.66, hex('#1f1917'));
     if (look) { hall(look, P, L, i === front); }
     else if (i === front && gatehouse(L, levels, o.area, o.name)) {
       const { half, out } = gatehouse(L, levels, o.area, o.name)!, c = L / 2, s0 = c - half, s1 = c + half, up = top + 0.55, Q: Pt = (s, z, d) => P(s, z, d + out), k = kit(m, Q);
@@ -184,5 +189,5 @@ export function buildLegon(m: Mesh, outer: P2[], holes: P2[][], o: LegonOpts) {
   });
   for (const h of holes) hallGarden(m, h, look === 'akuafo' ? 'statue' : !!o.old && !look, o.seed);
   for (const h of holes) h.forEach((a, i) => { const { L, P } = frame(a, h[(i + 1) % h.length]); if (L > 14 && i === longest(h) && look === 'akuafo') dining(m, P, L, levels, top); else if (look === 'sarbah') { if (L > 18 && i === longest(h)) sarbahHall(m, P, L, top); else sarbahWing(m, P, 0, L, levels, top); } else if (L > 5) verandah(m, P, L, levels, top); else if (L > 0.3) plain(m, P, 0, L, levels, top, o.seed + i); });
-  const st = { ...STYLES.generic, trim: hex('#3a2a22') }; if (holes.length) courtRoof(m, outer, holes, top, st); else if (!gableRoof(m, outer, top)) hipRoof(m, outer, top, st);
+  const st = { ...STYLES.generic, trim: hex('#3a2a22') }; if (!holes.length && (look === 'food' || look === 'nursing' || look === 'business')) { flatTop(m, outer, top); if (look === 'business') leaningEdge(m, outer, top); } else if (holes.length) courtRoof(m, outer, holes, top, st); else if (!gableRoof(m, outer, top)) hipRoof(m, outer, top, st);
 }
