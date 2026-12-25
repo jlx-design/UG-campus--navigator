@@ -7,10 +7,13 @@ export interface Stadium { c: P2; u: P2; n: P2 }
 const H = 42.2, R0 = 36.5, LANE = 1.22, IN = R0 + LANE * 8 + 4.5, ROWS = 12, STEP = 0.8, RISE = 0.42, GAP = 0.045;
 export function findStadium(areas: { kind: string; ring: P2[] }[], at?: P2): Stadium | null {
   if (!at) return null; let best: Stadium | null = null, near = 150;
-  for (const a of areas) { if (a.kind !== 'pitch') continue; const r = a.ring; let L = 0, u: P2 = [1, 0]; r.forEach((p, i) => { const q = r[(i + 1) % r.length], d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d > L) { L = d; u = [(q[0] - p[0]) / d, (q[1] - p[1]) / d]; } });
-    const n: P2 = [u[1], -u[0]]; let s0 = 1e9, s1 = -1e9, d0 = 1e9, d1 = -1e9; for (const p of r) { const s = p[0] * u[0] + p[1] * u[1], d = p[0] * n[0] + p[1] * n[1]; s0 = Math.min(s0, s); s1 = Math.max(s1, s); d0 = Math.min(d0, d); d1 = Math.max(d1, d); }
-    if (d1 - d0 > s1 - s0) continue; if (s1 - s0 < 85 || s1 - s0 > 215 || d1 - d0 < 50) continue;
-    const s = (s0 + s1) / 2, d = (d0 + d1) / 2, c: P2 = [u[0] * s + n[0] * d, u[1] * s + n[1] * d], w = Math.hypot(c[0] - at[0], c[1] - at[1]); if (w < near) { near = w; best = { c, u, n }; } }
+  for (const kind of ['pitch', 'stadium']) { if (best) break; for (const a of areas) { if (a.kind !== kind) continue;
+    // Direction by the spread of the outline, sampled evenly, so ovals work as well as rectangles.
+    const pts: P2[] = []; a.ring.forEach((p, i) => { const q = a.ring[(i + 1) % a.ring.length], d = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.max(1, Math.round(d / 2)); for (let k = 0; k < n; k++) pts.push([p[0] + ((q[0] - p[0]) * k) / n, p[1] + ((q[1] - p[1]) * k) / n]); });
+    const mx = pts.reduce((v, p) => v + p[0], 0) / pts.length, my = pts.reduce((v, p) => v + p[1], 0) / pts.length; let xx = 0, yy = 0, xy = 0; for (const p of pts) { xx += (p[0] - mx) ** 2; yy += (p[1] - my) ** 2; xy += (p[0] - mx) * (p[1] - my); }
+    const t = 0.5 * Math.atan2(2 * xy, xx - yy), u: P2 = [Math.cos(t), Math.sin(t)], n: P2 = [u[1], -u[0]]; let s0 = 1e9, s1 = -1e9, d0 = 1e9, d1 = -1e9; for (const p of pts) { const s = p[0] * u[0] + p[1] * u[1], d = p[0] * n[0] + p[1] * n[1]; s0 = Math.min(s0, s); s1 = Math.max(s1, s); d0 = Math.min(d0, d); d1 = Math.max(d1, d); }
+    if (s1 - s0 < (kind === 'pitch' ? 85 : 140) || s1 - s0 > (kind === 'pitch' ? 215 : 320) || d1 - d0 < 50) continue;
+    const s = (s0 + s1) / 2, d = (d0 + d1) / 2, c: P2 = [u[0] * s + n[0] * d, u[1] * s + n[1] * d], w = Math.hypot(c[0] - at[0], c[1] - at[1]); if (w < near) { near = w; best = { c, u, n }; } } }
   return best;
 }
 /** Point on the oval at radius r; t runs 0..1 round it, starting on the long side. */

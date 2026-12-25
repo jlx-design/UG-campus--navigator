@@ -6,10 +6,11 @@
 import { Mesh, V3, RGB, P2, earcut, inset, cleanRing, area2 } from './mesh';
 
 import { eaves } from './legon';
+import { courtRoof } from './building';
 const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
 const sh = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
 export type Hero = 'jna' | 'sey' | 'atrium';
-export interface HeroFootprint { ring: P2[]; hero: Hero; levels?: number; entrance?: number; name?: string; seed?: number }
+export interface HeroFootprint { ring: P2[]; holes?: P2[][]; hero: Hero; levels?: number; entrance?: number; name?: string; seed?: number }
 type Sign = ((name: string, crest?: boolean) => [number, number, number, number] | null) | null;
 let SIGN: Sign = null; export const setHeroSigns = (f: Sign) => { SIGN = f; };
 
@@ -62,7 +63,9 @@ export function buildHero(m: Mesh, fp: HeroFootprint) {
     if (fp.hero === 'atrium') atriumWall(m, f, levels, top, i === ent, fp.name);
     else hallWall(m, f, levels, top, i === ent, fp.hero, fp.name, (fp.seed || 0) + i);
   }
-  if (fp.hero === 'atrium') slabRoof(m, ring, top, PAL.atrium); else hipRoof(m, ring, top, fp.hero === 'sey' ? PAL.sey : PAL.jna);
+  for (const h of fp.holes || []) h.forEach((a, i) => { const f = frame(a, h[(i + 1) % h.length]); if (f.L > 0.3) hallWall(m, f, levels, top, false, fp.hero === 'sey' ? 'sey' : 'jna', undefined, i + 1); });
+  if (fp.holes?.length) courtRoof(m, ring, fp.holes, top, fp.hero === 'sey' ? PAL.sey : PAL.jna);
+  else if (fp.hero === 'atrium') slabRoof(m, ring, top, PAL.atrium); else hipRoof(m, ring, top, fp.hero === 'sey' ? PAL.sey : PAL.jna);
 }
 
 // ---------- Halls (Jean Nelson Aka / Elizabeth Sey) ----------

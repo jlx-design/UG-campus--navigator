@@ -3,6 +3,8 @@
 // Windows, roofs, trees and lamps are illustrative; they are not surveyed.
 import { Mesh, P2, RGB, area2 } from './mesh';
 import { buildSimple, prepareRings, setSignPainter, STYLES, Kind } from './building';
+import { Design, designOf } from './halls';
+import { hallGarden } from './hallcourt';
 import { findStadium, inStadium, stands, Stadium } from './stadium';
 import { buildLegon, gatehouse, isBlock, isOld } from './legon';
 import { inSquare, squareTrees } from './square';
@@ -19,12 +21,12 @@ import { SignAtlas } from './signs';
 import { COL } from './environment';
 
 export interface ArchPlace { id: string; name: string; category: string; lat: number; lng: number }
-interface B { key: string; outer: P2[]; holes: P2[][]; cx: number; cy: number; r: number; area: number; levels: number; kind: Kind; hero?: Hero; name?: string; place?: string; seed: number; front?: number; old?: boolean; site?: Site; hidden?: boolean; detail?: Scene | null }
+interface B { key: string; outer: P2[]; holes: P2[][]; cx: number; cy: number; r: number; area: number; levels: number; kind: Kind; hero?: Hero; name?: string; place?: string; seed: number; front?: number; old?: boolean; design?: Design; court?: P2; site?: Site; hidden?: boolean; detail?: Scene | null }
 
 export type WorldBuilding = B;
 export interface World {
-  buildings: B[]; roads: { cls: string; pts: P2[]; aisle?: boolean; avenue?: boolean }[]; areas: { kind: 'wood' | 'pitch' | 'water'; ring: P2[] }[]; places: { id: string; name: string; x: number; y: number }[]; directory: ArchPlace[];
-  toLocal: (lng: number, lat: number) => P2; detail: (b: B) => Mesh; stadium: Stadium | null; signs: () => HTMLCanvasElement;
+  buildings: B[]; roads: { cls: string; pts: P2[]; aisle?: boolean; avenue?: boolean }[]; areas: { kind: 'wood' | 'pitch' | 'water' | 'stadium'; ring: P2[] }[]; places: { id: string; name: string; x: number; y: number }[]; directory: ArchPlace[];
+  toLocal: (lng: number, lat: number) => P2; detail: (b: B) => Mesh; stadium: Stadium | null; /** Buildings with their own design: found on this map, and all in reach. */ found: [number, number]; signs: () => HTMLCanvasElement;
 }
 
 const LAYER = 'ug-arch', MIN_ZOOM = 15.5, DETAIL_R = 230, FAR_R = 1100, TREE_R = 400, VERT_BUDGET = 900000;
@@ -96,20 +98,45 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
     }
     return out;
   }
-  function classify(b: B) {
+  const NEW_HALL = /^(elizabeth frances sey|alexander kwapong|jean nelson aka|(dr\.? )?hilla limann) hall$/i;
+  const ours = (name = '') => !!designOf(name) || NEW_HALL.test(name.trim());
+  function classify(b: B, given?: (typeof places)[number]) {
     const inside = places.filter(p => { const [x, y] = toLocal(p.lng, p.lat); return Math.abs(x - b.cx) <= b.r + 2 && Math.abs(y - b.cy) <= b.r + 2 && inRing(x, y, b.outer); }); // a hall's pin often stands in its courtyard
     const rank = ['hall', 'library', 'administration', 'academic', 'lecture_hall'];
-    inside.sort((a, c) => ((rank.indexOf(a.category) + 1) || 99) - ((rank.indexOf(c.category) + 1) || 99));
-    const p = inside[0];
+    inside.sort((a, c) => Number(ours(c.name)) - Number(ours(a.name)) || ((rank.indexOf(a.category) + 1) || 99) - ((rank.indexOf(c.category) + 1) || 99));
+    const p = given || inside[0];
     b.place = p?.id; b.name = p?.name; b.kind = p ? kindFor(p.category) : b.area < 90 ? 'service' : 'generic';
     const h = b.levels; // tile height in metres (often a default)
     const def = b.kind === 'hall' ? 4 : b.kind === 'service' ? 1 : b.area > 600 ? 3 : 2;
     b.levels = h > 6.5 ? Math.min(10, Math.round(h / FLOOR)) : def;
     // The older halls are two or three storeys round courtyards; only the newer halls share the Jean Nelson Aka design.
     b.old = isOld(b.name); if (b.old) { b.kind = 'hall'; b.levels = Math.min(b.levels, /sarbah|commonwealth/i.test(b.name!) ? 3 : 2); if (/commonwealth/i.test(b.name!)) b.levels = 3; }
-    if (/^legon hall annex/i.test(b.name || '')) { b.kind = 'hall'; b.levels = 6; } // five balcony floors over an open ground floor (photos; "five floors" published)
-    if (/^university of ghana business school$/i.test(b.name || '')) b.levels = 3; // described as three storeys
-    if (b.kind === 'hall' && !b.holes.length && b.area > 250 && /\b(sey|nelson|limann|kwapong)\b/i.test(b.name || '')) { b.hero = /\bsey\b/i.test(b.name!) ? 'sey' : 'jna'; b.levels = 4; } // published: four halls of four storeys built as one project
+    form(b, designOf(b.name));
+    if (b.area > 250 && NEW_HALL.test((b.name || '').trim())) { b.kind = 'hall'; b.old = false; b.hero = /\bsey\b/i.test(b.name!) ? 'sey' : 'jna'; b.levels = 4; } // published: four halls of four storeys built as one project
+  }
+
+  /** Floors for a building of known design: published or counted in photos. */
+  function form(b: B, d?: Design) {
+    b.design = d; if (!d) return; const floors: Partial<Record<Design, number>> = { annex: 6, annexLow: 4, sarbah: 3, akuafo: 2, legon: 2, business: 3 };
+    if (floors[d]) b.levels = floors[d]!; if (!['food', 'nursing', 'business', 'ugcs'].includes(d)) b.kind = 'hall';
+  }
+  /** Gives every building we have a design for to its place, also where the map pin stands beside the building or in the middle
+   *  of a hall made of several blocks. Returns how many were found. */
+  const between = new Set<string>();
+  function assign(list: B[]): [number, number] {
+    const away = (b: B, x: number, y: number) => { if (inRing(x, y, b.outer)) return 0; let d = 1e9; b.outer.forEach((p, i) => { const q = b.outer[(i + 1) % b.outer.length], dx = q[0] - p[0], dy = q[1] - p[1], t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy || 1))); d = Math.min(d, Math.hypot(x - p[0] - dx * t, y - p[1] - dy * t)); }); return d; };
+    const pins = places.map(p => { const [x, y] = toLocal(p.lng, p.lat); return { p, x, y }; }), todo = pins.filter(q => ours(q.p.name) && list.some(b => away(b, q.x, q.y) < 150)); let ok = 0, all = 0;
+    for (const q of todo) {
+      const d = designOf(q.p.name), site = d === 'legon' || d === 'akuafo' || d === 'sarbah', near = (r: number) => list.map(b => ({ b, d: away(b, q.x, q.y) })).filter(x => x.d < r && x.b.area > 150);
+      if (site && pins.filter(o => / annex /i.test(o.p.name) && designOf(o.p.name) && Math.hypot(o.x - q.x, o.y - q.y) < 75).length > 1) { between.add(q.p.id); continue; } // the middle of a group of annexes, not the main hall
+      all++; const dining = /dining/i.test(q.p.name), quad = dining ? pins.find(o => /^mensah sarbah hall$/i.test(o.p.name)) : undefined;
+      let b = list.find(x => x.place === q.p.id);
+      if (!b) { const minor = (x: B) => !x.name || /^block ?[a-z]$/i.test(x.name) || ['food', 'bank', 'transport', 'health', 'sports', 'worship'].includes(places.find(o => o.id === x.place)?.category || ''); // a shop or a cash machine does not name a building; a hall or department does
+        const free = near(site ? 75 : 45).filter(x => !ours(x.b.name) && !x.b.design && minor(x.b)), bare = free.filter(x => !x.b.name), pick = bare.length ? bare : free; pick.sort((m, n) => (site ? n.b.area - m.b.area : m.d - n.d)); if (pick[0]) { b = pick[0].b; classify(b, q.p); } }
+      if (!b) continue; ok++; if (quad) b.court = [quad.x, quad.y];
+      if (site && !b.holes.length && !dining) for (const x of near(75)) if (x.b !== b && !x.b.design && (!x.b.name || /^block ?[a-z]$/i.test(x.b.name))) { x.b.old = false; x.b.hero = undefined; form(x.b, d); } // the hall's other blocks
+    }
+    return [ok, all];
   }
 
   // Models of the best-known buildings, fetched once when their places are known.
@@ -143,7 +170,7 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
   /** Woods, sports pitches and water from the map. */
   function readAreas(): World['areas'] {
     const c = centre(), out: World['areas'] = [], seen = new Set<string>();
-    for (const [layer, pick] of [['landcover', (p: any) => (p.class === 'wood' ? 'wood' : null)], ['landuse', (p: any) => (p.class === 'pitch' ? 'pitch' : null)], ['water', () => 'water']] as [string, (p: any) => any][])
+    for (const [layer, pick] of [['landcover', (p: any) => (p.class === 'wood' ? 'wood' : null)], ['landuse', (p: any) => (p.class === 'pitch' || p.class === 'stadium' ? p.class : null)], ['water', () => 'water']] as [string, (p: any) => any][])
       for (const f of map.querySourceFeatures('openmaptiles', { sourceLayer: layer }) || []) { const kind = pick(f.properties || {}); if (!kind) continue; const g = f.geometry;
         for (const poly of g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []) { const ring: P2[] = poly[0].slice(0, -1).map((q: number[]) => toLocal(q[0], q[1])); if (ring.length < 3 || !ring.some(q => Math.hypot(q[0] - c[0], q[1] - c[1]) < 900)) continue;
           const k = `${kind}${Math.round(ring[0][0])},${Math.round(ring[0][1])},${ring.length}`; if (!seen.has(k)) { seen.add(k); out.push({ kind, ring: area2(ring) < 0 ? ring.reverse() : ring }); } } }
@@ -155,8 +182,8 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
     const m = new Mesh();
     if (b.site) { garden(m, b.site.l, b.site.pose, b.site.fit); const g = m.data, a = placeModel(b.site.l, b.site.data, b.site.pose), all = new Float32Array(a.length + g.length); all.set(a); all.set(g, a.length); (m as any).data = all; return m; }
     const named = b.place && b.name ? b.name : undefined;
-    if (b.hero && !b.holes.length) buildHero(m, { ring: b.outer, hero: b.hero, levels: b.levels, seed: b.seed, name: named });
-    else buildLegon(m, b.outer, b.holes, { kind: b.kind, levels: b.levels, seed: b.seed, name: named, area: b.area, front: b.front, old: b.old, sign: signs ? signs.get : null });
+    if (b.hero) { buildHero(m, { ring: b.outer, holes: b.holes, hero: b.hero, levels: b.levels, seed: b.seed, name: named, entrance: b.front }); for (const h of b.holes) hallGarden(m, h, false, b.seed); }
+    else buildLegon(m, b.outer, b.holes, { kind: b.kind, levels: b.levels, seed: b.seed, name: named, area: b.area, front: b.front, old: b.old, design: b.design, court: b.court, sign: signs ? signs.get : null });
     return m;
   }
 
@@ -187,9 +214,9 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
       const key = `${list.length}|${Math.round(c[0] / 60)},${Math.round(c[1] / 60)}|${places.length}`;
       if (key === lastKey) return; lastKey = key;
       const next = new Map<string, B>();
-      fetchModels(); for (const b of list) classify(b); const roads = readRoads(FAR_R); faceRoads(list, roads, c);
+      fetchModels(); for (const b of list) classify(b); assign(list); const roads = readRoads(FAR_R); faceRoads(list, roads, c);
       if (models.size) list = swapIn(list, roads, localPlaces().filter(p => Math.hypot(p.x - c[0], p.y - c[1]) < FAR_R), models, toLocal, readAreas().filter(a => a.kind === 'water').map(a => a.ring));
-      for (const b of list) { const old = buildings.get(b.key); if (old && old.name === b.name && old.kind === b.kind) { b.detail = old.detail; old.detail = null; } next.set(b.key, b); }
+      for (const b of list) { const old = buildings.get(b.key); if (old && old.name === b.name && old.kind === b.kind && old.design === b.design) { b.detail = old.detail; old.detail = null; } next.set(b.key, b); }
       for (const b of buildings.values()) free(b.detail);
       buildings = next;
       const near = list.map(b => ({ b, d: Math.hypot(b.cx - c[0], b.cy - c[1]) - b.r })).sort((a, b) => a.d - b.d);
@@ -329,7 +356,7 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
   function world(): World {
     if (!signs) { signs = new SignAtlas(); setSignPainter(signs.get); setHeroSigns(signs.get); }
     clearAll(); setOrigin();
-    const list = readBuildings(); for (const b of list) classify(b);
+    const list = readBuildings(); for (const b of list) classify(b); const found = assign(list);
     const roads = readRoads(800);
     faceRoads(list, roads, [0, 0]);
     // The gatehouses that stand forward of a front are solid too.
@@ -338,9 +365,9 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
     const areas = readAreas(), sp = localPlaces().find(p => /sports stadium/i.test(p.name)), stadium = findStadium(areas, sp && [sp.x, sp.y]);
     if (stadium) { for (let i = list.length - 1; i >= 0; i--) if (inStadium(stadium, list[i].cx, list[i].cy)) list.splice(i, 1);
       stands(stadium).forEach((outer, i) => { const cx = outer.reduce((a, p) => a + p[0], 0) / 4, cy = outer.reduce((a, p) => a + p[1], 0) / 4; list.push({ key: `stand:${i}`, outer, holes: [], cx, cy, r: 20, area: 200, levels: 2, kind: 'generic', seed: 1, hidden: true }); }); }
-    return { buildings: list, roads, areas, stadium, toLocal, detail: detailMesh, signs: () => signs!.canvas,
+    return { buildings: list, roads, areas, stadium, found, toLocal, detail: detailMesh, signs: () => signs!.canvas,
       places: localPlaces(),
-      directory: [...places].sort((a, b) => a.name.localeCompare(b.name)) };
+      directory: places.filter(p => !between.has(p.id) || !places.some(o => o.id !== p.id && o.name === p.name)).sort((a, b) => a.name.localeCompare(b.name)) };
   }
 
   return {

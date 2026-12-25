@@ -146,7 +146,7 @@ export function startWalk(opts: WalkOptions) {
   /** Paved forecourt, clipped conifers, flower beds and palms at the front of halls and the library (decoration). */
   function drawAreas(w: World) {
     const m = new Mesh(), white: RGB = [0.95, 0.95, 0.92];
-    for (const a of w.areas) { if (a.kind === 'wood' || a.ring.length > 120) continue; if (a.kind === 'water') { polygon(m, a.ring, 0.04, [0.13, 0.2, 0.19], 1); continue; }
+    for (const a of w.areas) { if (a.kind === 'wood' || a.kind === 'stadium' || a.ring.length > 120) continue; if (a.kind === 'water') { polygon(m, a.ring, 0.04, [0.13, 0.2, 0.19], 1); continue; }
       const r = a.ring, e = longest(r), p = r[e], q = r[(e + 1) % r.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]), u: P2 = [(q[0] - p[0]) / L, (q[1] - p[1]) / L], n: P2 = [-u[1], u[0]]; let s0 = 1e9, s1 = -1e9, d0 = 1e9, d1 = -1e9, area = 0;
       r.forEach((c, i) => { const s = (c[0] - p[0]) * u[0] + (c[1] - p[1]) * u[1], d = (c[0] - p[0]) * n[0] + (c[1] - p[1]) * n[1], b = r[(i + 1) % r.length]; s0 = Math.min(s0, s); s1 = Math.max(s1, s); d0 = Math.min(d0, d); d1 = Math.max(d1, d); area += (c[0] * b[1] - b[0] * c[1]) / 2; });
       const big = area > 2500; polygon(m, r, 0.03, big ? [0.62, 0.6, 0.36] : [0.42, 0.55, 0.46], big ? 5 : 0); if (area < 0.82 * (s1 - s0) * (d1 - d0)) continue; // odd shapes get no markings
@@ -172,14 +172,13 @@ export function startWalk(opts: WalkOptions) {
       let depth = 0; while (depth < 14 && free(P(0, depth + 2), 0) && free(P(-6, depth + 2), 0) && free(P(6, depth + 2), 0)) depth += 2;
       const half = isBlock(b.levels, b.area) ? L / 2 : Math.min(L - 3, (L > 26 ? 5 : 3) * 3.7) / 2;
       if (depth >= 2) paved.push([P(-Math.min(half, 7), 0), P(Math.min(half, 7), 0), P(Math.min(half, 7), depth), P(-Math.min(half, 7), depth)]);
-      if (Mesh.sheet) { const g = hill?.garden, own = (p: P2, r: number) => free(p, r) && !(g && inHill(hill, p[0], p[1])) && !(square && inSquare(square.pose, square.fit, p[0], p[1])); forecourt(m, P, { left: L / 2, right: L / 2, half, depth: g && inHill(hill, P(0, 6)[0], P(0, 6)[1]) ? 0 : depth, seed: b.seed, block: isBlock(b.levels, b.area), out: gatehouse(L, b.levels, b.area, b.name)?.out || 0, free: own, wall: /^(akuafo|jubilee|commonwealth) hall/i.test(b.name || '') }); return skirt(m, ring, e, b.seed, own); }
+      if (Mesh.sheet) { const g = hill?.garden, own = (p: P2, r: number) => free(p, r) && !(g && inHill(hill, p[0], p[1])) && !(square && inSquare(square.pose, square.fit, p[0], p[1])); forecourt(m, P, { left: L / 2, right: L / 2, half, depth: g && inHill(hill, P(0, 6)[0], P(0, 6)[1]) ? 0 : depth, seed: b.seed, block: isBlock(b.levels, b.area), out: gatehouse(L, b.levels, b.area, b.name)?.out || 0, free: own, wall: /^(akuafo|jubilee|commonwealth) hall( main)?$/i.test(b.name || '') }); return skirt(m, ring, e, b.seed, own); }
       if (depth >= 2) polygon(m, [P(-Math.min(half, 7), 0.3), P(Math.min(half, 7), 0.3), P(Math.min(half, 7), depth), P(-Math.min(half, 7), depth)], 0.05, SLAB, 23);
       if (half < L / 2 - 2) for (const k of [-1, 1]) hedge(m, P(k * (half + 0.8), 0.9), P(k * (L / 2 - 0.6), 0.9), 0.42);
       for (const k of [-1, 1]) { const c = P(k * (Math.min(half, 7) + 1), 2.2); if (free(c, 0)) { croton(m, c[0], c[1], 0.7, b.seed + k + 1); }
         if (depth >= 8) { const s0 = k * (Math.min(half, 7) + 0.4), s1 = k * Math.max(L / 2, 12); if (free(P(s1, depth - 1), 0)) { stoneWall(m, P(s0, depth - 1), P(s1, depth - 1), 0.7); const p = P(k * (Math.min(half, 7) + 5), depth - 4); if (free(p, 1)) palm(m, p[0], p[1], 6.4, b.seed + k); } } }
       return;
     }
-    if (b.holes.length) return;
     const units = Math.floor((L - 2) / 8.4), c = b.hero && units >= 3 ? (L - units * 8.4) / 2 + (Math.floor(units / 2) + 0.5) * 8.4 : L / 2;
     const at = (s: number, d: number): P2 => [a[0] + u[0] * (c + s) + n[0] * d, a[1] + u[1] * (c + s) + n[1] * d];
     const clear = (p: P2, r: number) => !w.buildings.some(o => o !== b && inside(p[0], p[1], o)) && !w.roads.some(rd => rd.cls !== 'path' && rd.pts.some((x, i) => i && segDist(p[0], p[1], rd.pts[i - 1], x).d < r + 3));
@@ -247,8 +246,9 @@ export function startWalk(opts: WalkOptions) {
       else if (l && site) { const { u, n } = site.pose; [px, py] = collide(...at(site.pose, l.door, l.stand), w.buildings); face = yaw = Math.atan2(-n[0], -n[1]); pitch = -0.13;
         destXY = at(site.pose, l.door, 3); SUN = unit([-u[0] * 0.55 + n[0] * 0.6, -u[1] * 0.55 + n[1] * 0.6, 0.72]); }
       else if (to && hill?.garden && /^commonwealth hall$/i.test(to.name)) { const g = hill.garden; [px, py] = [g.x + 0.5, g.y - 0.01]; face = yaw = -Math.PI / 2; pitch = 0.04; destXY = [g.x - g.L - 2, g.y]; SUN = unit([0.6, -0.5, 0.72]); } // at the foot of the hill, looking up
+      else if (to && w.stadium && /sports stadium/i.test(to.name)) { const { c, u, n } = w.stadium; [px, py] = [c[0] - u[0] * 30 - n[0] * 42, c[1] - u[1] * 30 - n[1] * 42]; face = yaw = Math.atan2(u[0] * 0.75 + n[0] * 0.65, u[1] * 0.75 + n[1] * 0.65); pitch = -0.02; destXY = [px, py]; SUN = unit([-u[0] * 0.5 - n[0] * 0.6, -u[1] * 0.5 - n[1] * 0.6, 0.72]); } // beside the track, looking down the straight
       else if (to) { // any other building: stand in front of its entrance if there is room
-        const b = w.buildings.find(b => inside(t[0], t[1], b)) || w.buildings.find(b => b.holes.length && inRing(t[0], t[1], b.outer)); if (b) { const e = b.front ?? longest(b.outer), p = b.outer[e], q = b.outer[(e + 1) % b.outer.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, n: P2 = [(q[1] - p[1]) / L, -(q[0] - p[0]) / L], c: P2 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+        const b = w.buildings.find(b => b.place === to.id && !b.hidden) || w.buildings.find(b => inside(t[0], t[1], b)) || w.buildings.find(b => b.holes.length && inRing(t[0], t[1], b.outer)); if (b) { const e = b.front ?? longest(b.outer), p = b.outer[e], q = b.outer[(e + 1) % b.outer.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, n: P2 = [(q[1] - p[1]) / L, -(q[0] - p[0]) / L], c: P2 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
           for (const d of [26, 20, 14]) { const x = c[0] + n[0] * d, y = c[1] + n[1] * d; if (w.buildings.some(o => inside(x, y, o) || inside(c[0] + n[0] * d * 0.5, c[1] + n[1] * d * 0.5, o))) continue; [px, py] = collide(x, y, w.buildings); face = yaw = Math.atan2(-n[0], -n[1]); pitch = -0.1; SUN = unit([n[1] * 0.55 + n[0] * 0.6, -n[0] * 0.55 + n[1] * 0.6, 0.72]); break; }
           destXY = [c[0] + n[0] * 2, c[1] + n[1] * 2]; } }
       updateDetail(600); R.setSigns(w.signs()); shadowX = 1e9;
@@ -367,7 +367,7 @@ export function startWalk(opts: WalkOptions) {
   // What was loaded and how long each step took, shown under the picture for a while: one screenshot tells what a phone is doing.
   const born = performance.now(), took: Record<string, number> = {}, facts = root.querySelector('.facts') as HTMLElement; let why = '', opened = 0;
   const secs = (t: number) => ((t - born) / 1000).toFixed(1), stamp = (k: string) => { if (!(k in took)) took[k] = performance.now(); };
-  function report() { const l = Object.entries(took).map(([k, t]) => `${k} ${secs(t)}s`).join(' · '); facts.textContent = `Version ${typeof __BUILD_LABEL__ === 'undefined' ? 'test' : __BUILD_LABEL__} · ${fine ? 'full graphics' : R ? `simple graphics${why ? ` (${why.slice(0, 90)})` : ''}` : 'starting'}${l ? ` · ${l}` : ''}`; }
+  function report() { const l = Object.entries(took).map(([k, t]) => `${k} ${secs(t)}s`).join(' · '); facts.textContent = `Version ${typeof __BUILD_LABEL__ === 'undefined' ? 'test' : __BUILD_LABEL__} · ${fine ? 'full graphics' : R ? `simple graphics${why ? ` (${why.slice(0, 90)})` : ''}` : 'starting'}${world ? ` · ${world.found[0]} of ${world.found[1]} own designs` : ''}${l ? ` · ${l}` : ''}`; }
   const step = (t: string) => { if (busy.style.display !== 'none') busy.textContent = t; report(); };
   /** Once the walk is running, brings in the full-size surfaces bit by bit (not on data saver or small-memory phones). */
   async function sharpen() {

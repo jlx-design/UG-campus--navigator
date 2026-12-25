@@ -5,12 +5,12 @@ import { Mesh, P2, RGB, V3 } from './mesh';
 import { hallGarden } from './hallcourt';
 import { courtRoof, hipRoof, SignFn, STYLES } from './building';
 import { businessWall, foodWall, hangingStair, leaningEdge, nursingWall } from './depts';
-import { akuafoPorch, akuafoWall, annexWall, blankEnd, Design, designOf, flatTop, gableRoof, legonFront, plainDoor, PORCH, sarbahGable, sarbahHall, sarbahWing } from './halls';
+import { akuafoPorch, akuafoWall, annexWall, blankEnd, Design, designOf, flatTop, gableRoof, legonFront, lowAnnexWall, plainDoor, PORCH, sarbahGable, sarbahHall, sarbahWing } from './halls';
 
 const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
 const WHITE = hex('#f6f2ea'), SHADE = hex('#ded8cc'), DARK = hex('#2a201b'), LOUVRE = hex('#3f2d25'), STONE = hex('#c39a63'), CAP = hex('#cfc7b8'), FLOORC = hex('#b9ab98'), GLASS = hex('#232a33'), AC = hex('#dcdcd8');
 const F = 3.3;
-export interface LegonOpts { levels: number; seed: number; name?: string; kind: string; area: number; sign: SignFn | null; /** Which wall holds the entrance; the longest if not given. */ front?: number; /** One of the first halls, with a planted court and a three-arch gatehouse. */ old?: boolean }
+export interface LegonOpts { levels: number; seed: number; name?: string; kind: string; area: number; sign: SignFn | null; /** Which wall holds the entrance; the longest if not given. */ front?: number; /** One of the first halls, with a planted court and a three-arch gatehouse. */ old?: boolean; /** Design worked out from the place on the map, when the name alone does not say it. */ design?: Design; /** Where the hall's courtyard is, for a hall made of separate blocks. */ court?: P2 }
 export const OLD = /\b(legon|akuafo|commonwealth|volta|mensah sarbah|sarbah) (hall )?(main|hall)\b/i;
 export const isOld = (name = '') => OLD.test(name) && !/annex|church|chapel|mosque|library|dinn?ing|joint|field|ict|laundromat|caf|car park/i.test(name);
 /** The part standing forward of a front, on the two halls that have one here: its half width and how far it comes out. */
@@ -157,12 +157,14 @@ export const isBlock = (levels: number, area: number) => levels >= 4 && area > 2
 export function longest(r: P2[]) { let i = 0, best = 0; r.forEach((p, k) => { const q = r[(k + 1) % r.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L > best) { best = L; i = k; } }); return i; }
 
 export function buildLegon(m: Mesh, outer: P2[], holes: P2[][], o: LegonOpts) {
-  const levels = Math.max(1, Math.min(10, Math.round(o.levels))), top = levels * F + 0.25, front = o.front ?? longest(outer), block = isBlock(levels, o.area), look = designOf(o.name), long = Math.max(...outer.map((p, i) => Math.hypot(outer[(i + 1) % outer.length][0] - p[0], outer[(i + 1) % outer.length][1] - p[1]))), tint = /annex b/i.test(o.name || '') ? hex('#a5d3b0') : hex('#efc98c');
+  const levels = Math.max(1, Math.min(10, Math.round(o.levels))), top = levels * F + 0.25, front = o.front ?? longest(outer), block = isBlock(levels, o.area), look = o.design ?? designOf(o.name), long = Math.max(...outer.map((p, i) => Math.hypot(outer[(i + 1) % outer.length][0] - p[0], outer[(i + 1) % outer.length][1] - p[1]))), tint = /annex b/i.test(o.name || '') ? hex('#a5d3b0') : hex('#efc98c');
   const name = (P: Pt, L: number) => { if (o.name && o.sign && L > 5) { const uv = o.sign(o.name); if (uv) board(m, P, Math.min(L - 2, L / 2 + Math.min(L * 0.3, fine() ? 6.6 : 5)), fine() ? (gatehouse(L, levels, o.area, o.name) ? 7.2 : 4.9) : 3.6, uv); } };
   if (look === 'annex') { outer.forEach((a, i) => { const { L, P } = frame(a, outer[(i + 1) % outer.length]); if (L < 0.3) return; if (L > 18 || L > long * 0.6) annexWall(m, P, L, levels, top, tint, outer.length === 4 && L > 40 ? (i < 2 ? 'start' : 'end') : null); else blankEnd(m, P, L, top); if (i === front) name(P, L); }); flatTop(m, outer, top); return; }
+  let inner = -1; if (o.court && look === 'sarbah') { let best = 1e9; outer.forEach((a, i) => { const b = outer[(i + 1) % outer.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]), x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2; if (L < 16) return; const f = (((b[1] - a[1]) / L) * (o.court![0] - x) - ((b[0] - a[0]) / L) * (o.court![1] - y)), w = Math.hypot(o.court![0] - x, o.court![1] - y); if (f > 0 && w < best) { best = w; inner = i; } }); }
   const hall = (d: Design, P: Pt, L: number, front: boolean) => {
     if (d === 'legon') { const h = 6.4; if (front && L > 16) { plain(m, P, 0, L / 2 - h, levels, top, o.seed); legonFront(m, P, L / 2 - h, L / 2 + h, top); plain(m, P, L / 2 + h, L, levels, top, o.seed + 3); } else plain(m, P, 0, L, levels, top, o.seed + 1); }
     else if (d === 'akuafo') { akuafoWall(m, P, 0, L, top, front ? L / 2 - 5.4 : -1); if (front && L > 16) akuafoPorch(m, P, L / 2); }
+    else if (d === 'annexLow') { if (L > 18 || L > long * 0.6) lowAnnexWall(m, P, L, levels, top); else blankEnd(m, P, L, top); }
     else if (d === 'food') foodWall(m, P, L, levels, top, front);
     else if (d === 'nursing') nursingWall(m, P, L, levels, top, L > long * 0.5, front);
     else if (d === 'business') businessWall(m, P, L, levels, top, front);
@@ -172,7 +174,8 @@ export function buildLegon(m: Mesh, outer: P2[], holes: P2[][], o: LegonOpts) {
   };
   outer.forEach((a, i) => {
     const b = outer[(i + 1) % outer.length], { L, P } = frame(a, b); if (L < 0.3) return; const flat = !holes.length && (look === 'food' || look === 'nursing' || look === 'business'); if (!flat) eaves(m, P, L, top, holes.length ? 0.6 : 1.0, !look); if (look === 'legon') kit(m, P).bar(-0.5, L + 0.5, top - 0.02, top + 0.34, 0, 0.66, hex('#1f1917'));
-    if (look) { hall(look, P, L, i === front); }
+    if (look && i === inner) sarbahHall(m, P, L, top);
+    else if (look) { hall(look, P, L, i === front); }
     else if (i === front && gatehouse(L, levels, o.area, o.name)) {
       const { half, out } = gatehouse(L, levels, o.area, o.name)!, c = L / 2, s0 = c - half, s1 = c + half, up = top + 0.55, Q: Pt = (s, z, d) => P(s, z, d + out), k = kit(m, Q);
       plain(m, P, 0, s0, levels, top, o.seed + i); plain(m, P, s1, L, levels, top, o.seed + i + 3);

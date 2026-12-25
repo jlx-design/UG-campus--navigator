@@ -20,18 +20,22 @@ const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.s
 const WHITE = hex('#f8f5ee'), SHADE = hex('#e6e1d6'), BLACK = hex('#1b1716'), SLAT = hex('#2b2421'), RUST = hex('#6b2c20'), RUSTD = hex('#4a1f18'), GLASS = hex('#20262c'), FLOORC = hex('#b9ab98'), STONE = hex('#c39a63'), TILE = hex('#b5573a'), CAP = hex('#cfc7b8');
 const F = 3.3;
 type Pt = (s: number, z: number, d: number) => V3;
-export type Design = 'legon' | 'akuafo' | 'sarbah' | 'annex' | 'food' | 'nursing' | 'business' | 'ugcs';
+export type Design = 'legon' | 'akuafo' | 'sarbah' | 'annex' | 'annexLow' | 'food' | 'nursing' | 'business' | 'ugcs';
 const other = /church|chapel|mosque|library|dinn?ing|joint|field|ict|laundromat|caf|car park|block/i;
 export function designOf(name = ''): Design | undefined {
-  if (/^legon hall annex/i.test(name)) return 'annex';
+  // The three oldest halls each have annexes A and B at the ends of a group and C (and D) between them. Published: Legon's are two
+  // blocks of five floors, B is "identical to about six" others on campus: read here as the A and B blocks of the three halls.
+  if (/^(legon hall|akuafo hall|mensah sarbah( hall)?) annex [ab]\b/i.test(name)) return 'annex';
+  if (/^(legon hall|akuafo hall|mensah sarbah( hall)?) annex [cd]\b/i.test(name)) return 'annexLow';
+  if (/^mensah sarbah dining hall$/i.test(name)) return 'sarbah';
   if (/^department of nutrition/i.test(name)) return 'food';
   if (/^school of nursing/i.test(name)) return 'nursing';
   if (/^university of ghana business school$/i.test(name)) return 'business';
   if (/computing systems/i.test(name)) return 'ugcs';
   if (/annex/i.test(name) || other.test(name)) return undefined;
-  if (/^legon hall\b/i.test(name)) return 'legon';
-  if (/^akuafo hall\b/i.test(name) || /^jubilee hall\b/i.test(name)) return 'akuafo'; // handbook: Jubilee was modelled on Akuafo
-  if (/^mensah sarbah hall\b/i.test(name)) return 'sarbah';
+  if (/^legon hall( main)?$/i.test(name)) return 'legon';
+  if (/^akuafo hall( main)?$/i.test(name) || /^jubilee hall$/i.test(name)) return 'akuafo'; // handbook: Jubilee was modelled on Akuafo
+  if (/^(mensah )?sarbah( hall)?( main)?$/i.test(name)) return 'sarbah';
   return undefined;
 }
 
@@ -136,6 +140,13 @@ export function annexWall(m: Mesh, P: Pt, L: number, levels: number, top: number
     for (let i = 0; i < n; i++) { const a = i * W; k.face(a + W * 0.12, a + W * 0.62, rail + 0.1, head - 0.25, -D + 0.02, GLASS, 1); k.face(a + W * 0.36, a + W * 0.38, rail + 0.1, head - 0.25, -D + 0.04, hex('#4a4a48'), 0); k.face(a + W * 0.68, a + W * 0.92, rail - 0.2, head - 0.15, -D + 0.02, hex('#3a332f'), 0);
       for (const [s, r] of [[a + 0.07, true], [a + W - 0.07, false]] as [number, boolean][]) { k.side(s, rail, rail + 0.62, -D, 0, tint, r); k.side(s, rail + 0.62, head, -D, 0, SHADE, r); } k.face(a, a + 0.07, rail, head, 0, WHITE); k.face(a + W - 0.07, a + W, rail, head, 0, WHITE); } }
   k.face(0, L, top - 0.55, top, 0, WHITE);
+}
+/** The lower tiled annex beside the tall one in the same photos: bands of balconies between white fins, pale inner walls, blank ends, tile roof. */
+export function lowAnnexWall(m: Mesh, P: Pt, L: number, levels: number, top: number) {
+  const k = kit(m, P), n = Math.max(1, Math.round(L / 3.4)), W = L / n, D = 1.3, tint = hex('#efc9a0'), door = [hex('#2f5f86'), hex('#5a3a2a')];
+  for (let f = 0; f < levels; f++) { const z = f * F, end = f === levels - 1 ? top : z + F, rail = z + 1.0, head = end - 0.28;
+    k.face(0, L, z + 0.14, rail, 0, WHITE); k.face(0, L, z, z + 0.14, -0.03, hex('#5a4c44'), 0); k.flat(0, L, rail, -0.12, 0, WHITE, 2); k.face(0, L, head, end, 0, WHITE); k.flat(0, L, head, -D, 0, SHADE, 2, false); k.face(0, L, rail - 0.1, rail + 0.4, -D, tint); k.face(0, L, rail + 0.4, head, -D, SHADE);
+    for (let i = 0; i < n; i++) { const a = i * W; k.face(a + W * 0.14, a + W * 0.58, rail + 0.05, head - 0.25, -D + 0.02, GLASS, 1); k.face(a + W * 0.66, a + W * 0.9, rail - 0.1, head - 0.15, -D + 0.02, door[(i + f) & 1], 0); k.side(a + 0.08, rail, head, -D, 0, SHADE, true); k.side(a + W - 0.08, rail, head, -D, 0, SHADE, false); k.face(a, a + 0.08, rail, head, 0, WHITE); k.face(a + W - 0.08, a + W, rail, head, 0, WHITE); } }
 }
 export function blankEnd(m: Mesh, P: Pt, L: number, top: number) { const k = kit(m, P); k.face(0, L, 0, top, 0, WHITE); k.bar(0.25, L - 0.6, 3.4, 3.48, 0, 0.07, hex('#8b857c'), 11); k.bar(1.4, 1.48, 2.9, 3.4, 0, 0.07, hex('#8b857c'), 11); }
 export function flatTop(m: Mesh, ring: P2[], top: number) { polygon(m, ring, top, hex('#c9c3b8'), 0); ring.forEach((a, i) => { const b = ring[(i + 1) % ring.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]), u: P2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; m.box([a[0], a[1], top], [u[0], u[1], 0], [-u[1], u[0], 0], L, 0.22, 0.3, WHITE, 2, true, true); }); }

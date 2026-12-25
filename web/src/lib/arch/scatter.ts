@@ -102,7 +102,7 @@ export function groundMap(w: Pick<World, 'roads' | 'areas' | 'buildings'>, insid
   const fill = (ring: P2[], v: number, only = false) => { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const p of ring) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } x0 = Math.max(x0, -half); y0 = Math.max(y0, -half); x1 = Math.min(x1, half); y1 = Math.min(y1, half);
     for (let x = x0; x <= x1; x += cell) for (let y = y0; y <= y1; y += cell) if (inside(x, y, ring)) { const c = at(x, y); if (c >= 0 && (only ? g[c] === 0 : g[c] < v)) g[c] = v; } };
   for (const a of w.areas) if (a.kind === 'wood') fill(a.ring, 1, true);
-  for (const a of w.areas) if (a.kind !== 'wood') fill(a.ring, 3);
+  for (const a of w.areas) if (a.kind !== 'wood' && a.kind !== 'stadium') fill(a.ring, 3);
   for (const r of w.roads) for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (Math.min(Math.hypot(a[0], a[1]), Math.hypot(b[0], b[1])) > half + 200) continue; for (let s = 0; s <= L; s += 3) disc(a[0] + ((b[0] - a[0]) * s) / (L || 1), a[1] + ((b[1] - a[1]) * s) / (L || 1), r.cls === 'path' ? 2.4 : r.aisle ? 8 : 6.2, 3); }
   for (const b of w.buildings) { fill(b.outer, 4); for (let i = 0; i < b.outer.length; i++) { const p = b.outer[i], q = b.outer[(i + 1) % b.outer.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); for (let s = 0; s <= L; s += 3) disc(p[0] + ((q[0] - p[0]) * s) / (L || 1), p[1] + ((q[1] - p[1]) * s) / (L || 1), 5, 4); } }
   return (x: number, y: number) => { const c = at(x, y); return c < 0 ? 4 : g[c]; }; // 0 open, 1 wood, 3 taken, 4 building
