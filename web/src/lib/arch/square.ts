@@ -60,12 +60,12 @@ function turned(m: Mesh, base: V3, prof: [number, number][], col: RGB, seg = 14,
 }
 const ball = (r: number): [number, number][] => Array.from({ length: 9 }, (_, i) => [Math.max(0.001, r * Math.sin((i / 8) * Math.PI)), r - r * Math.cos((i / 8) * Math.PI)]);
 
-function statue(m: Mesh, x: number, y: number, z: number, pose: Pose, seed: number) {
-  const g: RGB = [0.74, 0.75, 0.76], { u, n } = pose, P = (s: number, o: number, h: number): V3 => [x + u[0] * s + n[0] * o, y + u[1] * s + n[1] * o, z + h], sway = ((seed % 3) - 1) * 0.05;
+export function statue(m: Mesh, x: number, y: number, z: number, pose: Pose, seed: number, g: RGB = [0.74, 0.75, 0.76]) {
+  const { u, n } = pose, P = (s: number, o: number, h: number): V3 => [x + u[0] * s + n[0] * o, y + u[1] * s + n[1] * o, z + h], sway = ((seed % 3) - 1) * 0.05;
   m.box(P(-0.42, -0.42, 0), [u[0], u[1], 0], [n[0], n[1], 0], 0.84, 0.84, 0.22, [0.82, 0.82, 0.8]);
   const robe: [number, number][] = [[0.33, 0], [0.31, 0.12], [0.27, 0.45], [0.25, 0.75], [0.23, 0.98], [0.21, 1.08], [0.24, 1.25], [0.26, 1.4], [0.2, 1.52], [0.075, 1.57], [0.065, 1.66]];
   turned(m, P(0, 0, 0.22), robe, g, 16, [u[0] * sway, u[1] * sway, 1], 0.78);
-  for (let i = 0; i < 9; i++) { const a = i * 0.7 + seed; turned(m, P(Math.cos(a) * 0.27, Math.sin(a) * 0.21, 0.22), [[0.05, 0], [0.045, 0.5], [0.02, 1.02]], [0.68, 0.69, 0.7], 6, [-Math.cos(a) * 0.05 * u[0] - Math.sin(a) * 0.04 * n[0], -Math.cos(a) * 0.05 * u[1] - Math.sin(a) * 0.04 * n[1], 1]); }
+  for (let i = 0; i < 9; i++) { const a = i * 0.7 + seed; turned(m, P(Math.cos(a) * 0.27, Math.sin(a) * 0.21, 0.22), [[0.05, 0], [0.045, 0.5], [0.02, 1.02]], [g[0] * 0.92, g[1] * 0.92, g[2] * 0.92], 6, [-Math.cos(a) * 0.05 * u[0] - Math.sin(a) * 0.04 * n[0], -Math.cos(a) * 0.05 * u[1] - Math.sin(a) * 0.04 * n[1], 1]); }
   turned(m, P(sway * 1.6, 0.01, 1.85), ball(0.125).map(([r, h]) => [r, h * 1.2]), g, 12);
   const limb = (a: V3, b: V3, r: number) => { const d: V3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(...d); turned(m, a, [[r, 0], [r * 0.95, L * 0.5], [r * 0.7, L]], g, 8, d); turned(m, [b[0], b[1], b[2] - r], ball(r), g, 8); };
   for (const k of [-1, 1]) { const up = (seed + (k > 0 ? 1 : 0)) % 3 === 0, el = P(k * 0.34, 0.08, up ? 1.42 : 1.3); limb(P(k * 0.2, 0, 1.66), el, 0.07); limb(el, up ? P(k * 0.36, 0.3, 1.72) : P(k * 0.1, 0.27, 1.32), 0.055); }

@@ -1,6 +1,7 @@
 // Courtyard gardens of the old halls, in the manner of the owner's courtyard photo: a round pond in a paved ring,
 // clipped bushes around it, straight walks to the four sides, lawn, an old tree. The outline is the mapped courtyard;
 // what stands in it is representative, not surveyed.
+import { statue } from './square';
 import { CELL, round, bush as bush2, clump } from './flora';
 import { Mesh, P2, RGB, V3 } from './mesh';
 import { polygon, shadeTree, spiky } from './environment';
@@ -16,7 +17,7 @@ export function heart(ring: P2[]): { p: P2; r: number } {
 const PAVE: RGB = [0.72, 0.62, 0.52], KERB: RGB = [0.8, 0.68, 0.6], LAWN: RGB = [0.44, 0.56, 0.26];
 
 const KINDS = [CELL.light, CELL.ixora, CELL.broad, CELL.hibiscus, CELL.light, CELL.croton];
-export function hallGarden(m: Mesh, ring: P2[], old: boolean, seed: number) {
+export function hallGarden(m: Mesh, ring: P2[], old: boolean | 'statue', seed: number) {
   const r = ring.slice().reverse(), { p: c, r: room } = heart(ring); if (room < 2.5) return;
   let e = 0, best = 0; r.forEach((a, i) => { const b = r[(i + 1) % r.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L > best) { best = L; e = i; } });
   const a = r[e], b = r[(e + 1) % r.length], u: P2 = [(b[0] - a[0]) / best, (b[1] - a[1]) / best], n: P2 = [-u[1], u[0]];
@@ -39,6 +40,7 @@ export function hallGarden(m: Mesh, ring: P2[], old: boolean, seed: number) {
   const wall = (q: number, h: number, t: number, col: RGB) => { const o = circle(q), i = circle(q - t); for (let k = 0; k < N; k++) { const j = (k + 1) % N, z = (p: P2, h: number): V3 => [p[0], p[1], h]; m.quad(z(o[k], 0.1), z(o[j], 0.1), z(o[j], h), z(o[k], h), col, 0); m.quad(z(i[j], 0.1), z(i[k], 0.1), z(i[k], h), z(i[j], h), col, 0); m.quad(z(o[k], h), z(o[j], h), z(i[j], h), z(i[k], h), col, 0); } };
   wall(R, 0.46, 0.4, KERB); polygon(m, circle(R - 0.4), 0.26, [0.36, 0.46, 0.34], 27);
   const hub = Math.min(1.3, R * 0.32); wall(hub, 0.72, 0.25, [0.8, 0.79, 0.74]); polygon(m, circle(hub - 0.25), 0.66, [0.24, 0.19, 0.16], 8);
+  if (old === 'statue') { wall(hub, 1.05, hub, [0.46, 0.44, 0.4]); polygon(m, circle(hub), 1.05, [0.5, 0.48, 0.43], 0); statue(m, c[0] - 0.45, c[1] - 0.2, 1.05, { o: c, u, n }, 0, [0.13, 0.105, 0.085]); statue(m, c[0] + 0.45, c[1] + 0.15, 1.05, { o: c, u, n }, 1, [0.13, 0.105, 0.085]); } // the pair of bronze figures in the photo
   const z0 = m.data.length; spiky(m, c[0], c[1], 1.6, seed, [0.32, 0.46, 0.2]); spiky(m, c[0] + 0.4, c[1] - 0.3, 1.1, seed + 3, [0.4, 0.5, 0.22]); for (let k = z0 + 2; k < m.data.length; k += 12) m.data[k] += 0.6;
   for (let i = 0; i < 12; i++) { const t = (i + 0.5) * 0.5236, q = R + 3; bush(c[0] + u[0] * Math.cos(t) * q + n[0] * Math.sin(t) * q, c[1] + u[1] * Math.cos(t) * q + n[1] * Math.sin(t) * q, i); }
   // One old tree towards a corner, where there is room.

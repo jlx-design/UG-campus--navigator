@@ -106,8 +106,8 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
     b.levels = h > 6.5 ? Math.min(10, Math.round(h / FLOOR)) : def;
     // The older halls are two or three storeys round courtyards; only the newer halls share the Jean Nelson Aka design.
     b.old = isOld(b.name); if (b.old) { b.kind = 'hall'; b.levels = Math.min(b.levels, /sarbah|commonwealth/i.test(b.name!) ? 3 : 2); if (/commonwealth/i.test(b.name!)) b.levels = 3; }
-    if (/^legon hall annex/i.test(b.name || '') && h <= 6.5) { b.kind = 'hall'; b.levels = 5; } // published: annexes of five floors
-    if (b.kind === 'hall' && !b.holes.length && b.area > 250 && /\b(sey|nelson|limann|kwapong)\b/i.test(b.name || '')) b.hero = /\bsey\b/i.test(b.name!) ? 'sey' : 'jna';
+    if (/^legon hall annex/i.test(b.name || '')) { b.kind = 'hall'; b.levels = 6; } // five balcony floors over an open ground floor (photos; "five floors" published)
+    if (b.kind === 'hall' && !b.holes.length && b.area > 250 && /\b(sey|nelson|limann|kwapong)\b/i.test(b.name || '')) { b.hero = /\bsey\b/i.test(b.name!) ? 'sey' : 'jna'; b.levels = 4; } // published: four halls of four storeys built as one project
   }
 
   // Models of the best-known buildings, fetched once when their places are known.
@@ -331,7 +331,7 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
     const roads = readRoads(800);
     faceRoads(list, roads, [0, 0]);
     // The gatehouses that stand forward of a front are solid too.
-    for (const b of [...list]) { if (b.front === undefined || b.hero || landmarkFor(b.name) || isBlock(b.levels, b.area)) continue; const p = b.outer[b.front], q = b.outer[(b.front + 1) % b.outer.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]), g = gatehouse(L, b.levels, b.area); if (!g) continue;
+    for (const b of [...list]) { if (b.front === undefined || b.hero || landmarkFor(b.name) || !gatehouse(99, b.levels, b.area, b.name)) continue; const p = b.outer[b.front], q = b.outer[(b.front + 1) % b.outer.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]), g = gatehouse(L, b.levels, b.area, b.name); if (!g) continue;
       const u: P2 = [(q[0] - p[0]) / L, (q[1] - p[1]) / L], n: P2 = [u[1], -u[0]], P = (s: number, d: number): P2 => [p[0] + u[0] * (L / 2 + s) + n[0] * d, p[1] + u[1] * (L / 2 + s) + n[1] * d], m = P(0, g.out / 2); list.push({ key: `porch:${b.key}`, outer: [P(-g.half, g.out), P(g.half, g.out), P(g.half, -0.2), P(-g.half, -0.2)], holes: [], cx: m[0], cy: m[1], r: g.half + 1, area: g.half * 2 * g.out, levels: 1, kind: 'generic', seed: 1, hidden: true }); }
     return { buildings: list, roads, areas: readAreas(), toLocal, detail: detailMesh, signs: () => signs!.canvas,
       places: localPlaces(),

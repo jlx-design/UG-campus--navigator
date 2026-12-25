@@ -169,7 +169,7 @@ export function startWalk(opts: WalkOptions) {
       let depth = 0; while (depth < 14 && free(P(0, depth + 2), 0) && free(P(-6, depth + 2), 0) && free(P(6, depth + 2), 0)) depth += 2;
       const half = isBlock(b.levels, b.area) ? L / 2 : Math.min(L - 3, (L > 26 ? 5 : 3) * 3.7) / 2;
       if (depth >= 2) paved.push([P(-Math.min(half, 7), 0), P(Math.min(half, 7), 0), P(Math.min(half, 7), depth), P(-Math.min(half, 7), depth)]);
-      if (Mesh.sheet) { const g = hill?.garden, own = (p: P2, r: number) => free(p, r) && !(g && inHill(hill, p[0], p[1])) && !(square && inSquare(square.pose, square.fit, p[0], p[1])); forecourt(m, P, { left: L / 2, right: L / 2, half, depth: g && inHill(hill, P(0, 6)[0], P(0, 6)[1]) ? 0 : depth, seed: b.seed, block: isBlock(b.levels, b.area), out: gatehouse(L, b.levels, b.area)?.out || 0, free: own }); return skirt(m, ring, e, b.seed, own); }
+      if (Mesh.sheet) { const g = hill?.garden, own = (p: P2, r: number) => free(p, r) && !(g && inHill(hill, p[0], p[1])) && !(square && inSquare(square.pose, square.fit, p[0], p[1])); forecourt(m, P, { left: L / 2, right: L / 2, half, depth: g && inHill(hill, P(0, 6)[0], P(0, 6)[1]) ? 0 : depth, seed: b.seed, block: isBlock(b.levels, b.area), out: gatehouse(L, b.levels, b.area, b.name)?.out || 0, free: own, wall: /^(akuafo|jubilee|commonwealth) hall/i.test(b.name || '') }); return skirt(m, ring, e, b.seed, own); }
       if (depth >= 2) polygon(m, [P(-Math.min(half, 7), 0.3), P(Math.min(half, 7), 0.3), P(Math.min(half, 7), depth), P(-Math.min(half, 7), depth)], 0.05, SLAB, 23);
       if (half < L / 2 - 2) for (const k of [-1, 1]) hedge(m, P(k * (half + 0.8), 0.9), P(k * (L / 2 - 0.6), 0.9), 0.42);
       for (const k of [-1, 1]) { const c = P(k * (Math.min(half, 7) + 1), 2.2); if (free(c, 0)) { croton(m, c[0], c[1], 0.7, b.seed + k + 1); }
@@ -378,7 +378,7 @@ export function startWalk(opts: WalkOptions) {
     try { clearWorld(); scatter.destroy(); gl?.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* context already gone */ }
     Mesh.sheet = before; root.remove(); opts.onExit();
   }
-  const api = { stop, debug: null as any, jump(x: number, y: number, a: number, p = -0.05) { px = x; py = y; face = yaw = a; pitch = p; shadowX = 1e9; }, get hill() { return hill; } }; // used by the tests
+  const api = { stop, debug: null as any, jump(x: number, y: number, a: number, p = -0.05, sun?: number[]) { if (sun) SUN = unit(sun as V3); px = x; py = y; face = yaw = a; pitch = p; shadowX = 1e9; }, get hill() { return hill; } }; // used by the tests
   if (!gl) { busy.textContent = 'This phone cannot show the walking view. Tap Exit.'; busy.style.pointerEvents = 'none'; }
   else void (async () => { before = Mesh.sheet; report(); first = opts.load(dest || undefined); first.then(() => { stamp('map'); report(); }, () => {}); // the map data comes in while the surfaces download
     let sheets: Sheets | null = null; const g2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext ? gl : null; busy.style.display = 'flex';

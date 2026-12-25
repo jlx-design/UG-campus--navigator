@@ -79,8 +79,8 @@ void main() { lean();
           t = mix(t, vec3(0.25, 0.155, 0.095) * (0.7 + 0.6 * vn(wp * 7.0)), 0.75 * smoothstep(0.80, 1.02, a + 0.22 * (fbm(wp * 0.8) - 0.5) + 0.1 * (vn(wp * 5.0) - 0.5))); } } else if (layer < 1.5) { t *= 0.78 + 0.44 * fbm(q * 0.27 + 5.0); }
       else if (layer == 7.0) t = mix(ref, t, k) * (0.86 + 0.28 * fbm(q * 0.6));
       if (mat == 32.0) { t = mix(t * 1.75, vec3(0.27, 0.165, 0.10) * (0.65 + 0.7 * fbm(wp * 2.1)), 0.35 + 0.4 * fbm(wp * 0.7)); alpha = clamp(smoothstep(1.0, 0.48, vUV.x + 0.75 * (fbm(wp * 0.8) - 0.5) + 0.5 * (vn(wp * 5.0) - 0.5)) * 1.15, 0.0, 1.0); if (alpha < 0.06) discard; }
-      vec3 tint = clamp(alb / ref, vec3(0.0), vec3(3.2)); alb = t * mix(vec3(1.0), tint, own); if (mat == 23.0 || mat == 12.0) alb *= 1.12; if (layer == 2.0) alb *= 1.10;
-      vec2 nx = (b.xy * 2.0 - 1.0) * (mat == 0.0 ? 0.6 : 1.0) * (1.0 - 0.65 * far); n = normalize(T * nx.x + B * nx.y + n * sqrt(max(1.0 - dot(nx, nx), 0.05))); ao = mix(b.z, 1.0, 0.45 * far); ao = mix(1.0, ao, k);
+      vec3 tint = clamp(alb / ref, vec3(0.0), vec3(3.2)); if (layer == 2.0) t = mix(ref, t, 0.45); alb = t * mix(vec3(1.0), tint, own); if (mat == 23.0 || mat == 12.0) alb *= 1.12; if (layer == 2.0) alb *= 1.10;
+      vec2 nx = (b.xy * 2.0 - 1.0) * (mat == 0.0 ? 0.6 : layer == 2.0 ? 0.4 : 1.0) * (1.0 - 0.65 * far); n = normalize(T * nx.x + B * nx.y + n * sqrt(max(1.0 - dot(nx, nx), 0.05))); ao = mix(b.z, 1.0, 0.45 * far); ao = mix(1.0, ao, k);
       if (!up && (layer == 0.0 || layer == 2.0 || layer == 7.0)) { float s = q.x, low = smoothstep(0.75, 0.0, vW.z + 0.35 * vn(vec2(s * 1.9, 2.0))); if (layer == 2.0) { alb = mix(alb, alb * vec3(0.72, 0.56, 0.42), 0.42 * low); float run = smoothstep(0.62, 0.95, vn(vec2(s * 2.6, vW.z * 0.12))) * smoothstep(0.35, 0.7, vn(vec2(s * 9.0, vW.z * 0.35))); alb *= 1.0 - 0.20 * run; alb *= 0.92 + 0.13 * fbm(vec2(s, vW.z) * 0.7); } else alb = mix(alb, alb * vec3(0.62, 0.68, 0.46), 0.6 * low); }
       if (mat == 25.0) { float w = fract(q.x / 2.9); alb = mix(vec3(0.045, 0.028, 0.02), alb, step(0.42, w)); }
     }
@@ -91,7 +91,7 @@ void main() { lean();
   }
   if (leaf < 0.5 && dot(n, v) < 0.0 && dot(N0, v) < 0.0) n = -n;
   float raw = dot(n, uSun), nl = leaf > 0.5 ? max(raw * 0.6 + 0.4, 0.0) : max(raw, 0.0), sh = nl > 0.0 ? shadowAt(max(raw, 0.0), leaf > 0.5 ? uSun : N0 * sign(dot(N0, v) + 1e-3)) : 0.0;
-  vec3 sun = vec3(1.0, 0.905, 0.76) * 3.35, sky = mix(vec3(0.42, 0.34, 0.23), vec3(0.50, 0.63, 0.86), 0.5 + 0.5 * n.z) * 0.98; if (leaf > 0.5) { sh = 0.16 + 0.84 * sh; sky *= vec3(1.22, 1.28, 0.88); }
+  vec3 sun = vec3(1.0, 0.905, 0.76) * 3.35, sky = mix(vec3(0.42, 0.34, 0.23), vec3(0.50, 0.63, 0.86), 0.5 + 0.5 * n.z) * 0.98; if (leaf > 0.5) { sh = 0.16 + 0.84 * sh; sky *= vec3(1.22, 1.28, 0.88); } else sky += vec3(0.34, 0.29, 0.20) * (1.0 - abs(n.z)); // light thrown back up from sunlit ground onto walls
   vec3 c = alb * (sun * nl * sh * mix(1.0, ao, 0.35) + sky * ao);
   if (leaf > 0.5) c += alb * vec3(1.25, 1.35, 0.45) * sun * 0.42 * pow(max(dot(-v, uSun), 0.0), 2.5) * sh * leaf; // light through the leaf
   vec3 h = normalize(uSun + v), r = reflect(-v, n); float nh = max(dot(n, h), 0.0), nv = max(dot(n, v), 0.02), a2 = max(pow(rough, 4.0), 1e-4), den = nh * nh * (a2 - 1.0) + 1.0, F = spec + (1.0 - spec) * pow(1.0 - max(dot(h, v), 0.0), 5.0), vis = 0.25 / mix(nl * nv, 1.0, 0.25 + 0.5 * rough);

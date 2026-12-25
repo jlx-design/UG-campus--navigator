@@ -4,6 +4,7 @@
 import { Mesh, P2, RGB, V3 } from './mesh';
 import { hallGarden } from './hallcourt';
 import { courtRoof, hipRoof, SignFn, STYLES } from './building';
+import { akuafoPorch, akuafoWall, annexWall, blankEnd, Design, designOf, flatTop, gableRoof, legonFront, plainDoor, PORCH, sarbahGable, sarbahHall, sarbahWing } from './halls';
 
 const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
 const WHITE = hex('#f6f2ea'), SHADE = hex('#ded8cc'), DARK = hex('#2a201b'), LOUVRE = hex('#3f2d25'), STONE = hex('#c39a63'), CAP = hex('#cfc7b8'), FLOORC = hex('#b9ab98'), GLASS = hex('#232a33'), AC = hex('#dcdcd8');
@@ -11,8 +12,8 @@ const F = 3.3;
 export interface LegonOpts { levels: number; seed: number; name?: string; kind: string; area: number; sign: SignFn | null; /** Which wall holds the entrance; the longest if not given. */ front?: number; /** One of the first halls, with a planted court and a three-arch gatehouse. */ old?: boolean }
 export const OLD = /\b(legon|akuafo|commonwealth|volta|mensah sarbah|sarbah) (hall )?(main|hall)\b/i;
 export const isOld = (name = '') => OLD.test(name) && !/annex|church|chapel|mosque|library|dinn?ing|joint|field|ict|laundromat|caf|car park/i.test(name);
-/** The three-arch block standing forward of a long front: its half width and how far it comes out. */
-export const gatehouse = (L: number, levels: number, area: number) => (L > 27 && levels <= 3 && area > 380 ? { half: 7.9, out: 2.2 } : null);
+/** The part standing forward of a front, on the two halls that have one here: its half width and how far it comes out. */
+export const gatehouse = (L: number, levels: number, area: number, name = '') => (L > 27 && levels <= 3 && area > 380 && /^commonwealth hall/i.test(name) ? { half: 7.9, out: 2.2 } : L > 16 && designOf(name) === 'akuafo' ? PORCH : null);
 
 type Pt = (s: number, z: number, d: number) => V3;
 /** One wall seen from outside: s runs left to right, d outwards. */
@@ -65,8 +66,7 @@ function shutters(k: K, a: number, b: number, z0: number, z1: number, h: number)
     for (const s of [mid, a + 0.04, b - 0.04]) k.face(s - 0.03, s + 0.03, z0, z1, -0.12, DARK, 0); k.face(a, b, (z0 + z1) / 2 - 0.03, (z0 + z1) / 2 + 0.03, -0.12, DARK, 0);
   } else { k.face(a, mid - 0.015, z0, z1, -0.08, LOUVRE, 24); k.face(mid + 0.015, b, z0, z1, -0.08, LOUVRE, 24); k.face(mid - 0.015, mid + 0.015, z0, z1, -0.12, DARK, 0); }
   k.bar(a - 0.08, b + 0.08, z0 - 0.09, z0, 0, 0.1, CAP);
-  if (fine()) { k.bar(a - 0.14, b + 0.14, z1 + 0.02, z1 + 0.1, 0, 0.2, TRIM, 31); if (h % 5 !== 1) for (const s of [a - 0.09, b + 0.02]) k.bar(s, s + 0.07, z0, z1 + 0.02, 0, 0.035, TRIM, 31); for (const z of [z0 + 0.3, z1 - 0.35]) if (h % 5 !== 1) for (const s of [a + 0.01, b - 0.13]) k.bar(s, s + 0.12, z, z + 0.05, -0.08, -0.05, DARK, 11); }
-}
+  }
 function airCon(k: K, s: number, z: number) { k.bar(s, s + 0.85, z, z + 0.6, 0.1, 0.45, AC); k.face(s + 0.08, s + 0.55, z + 0.06, z + 0.54, 0.46, hex('#8b8d8c'), 0); }
 
 /** Plain stretch of wall: shutters in every bay, a stone footing and a dark line under the eaves. */
@@ -78,7 +78,7 @@ function plain(m: Mesh, P: Pt, s0: number, s1: number, levels: number, top: numb
     const h0 = base + (slim ? 1.0 : 0.8), h1 = base + 2.6; panel(k, s0, s1, z0, z1, 0, holes, h0, h1);
     holes.forEach(([a, b], i) => { const h = (seed * 7 + f * 13 + i * 5) % 41; shutters(k, a, b, h0, h1, h); if (h % 9 === 4 && L / bays > 2.7) airCon(k, b + 0.22, h0 - 0.1); });
   }
-  if (!from) { k.bar(s0, s1, 0, 0.5, 0, 0.08, STONE, 22); band(k, s0, s1, 0.5, 0.07, 0.12); } for (let f = Math.max(1, from); f < levels; f++) band(k, s0, s1, f * F + 0.1, 0.12, 0.05);
+  
 }
 
 /** Round arches at ground level opening on a deep porch, with a verandah of square posts above. */
@@ -156,12 +156,20 @@ export const isBlock = (levels: number, area: number) => levels >= 4 && area > 2
 export function longest(r: P2[]) { let i = 0, best = 0; r.forEach((p, k) => { const q = r[(k + 1) % r.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L > best) { best = L; i = k; } }); return i; }
 
 export function buildLegon(m: Mesh, outer: P2[], holes: P2[][], o: LegonOpts) {
-  const levels = Math.max(1, Math.min(10, Math.round(o.levels))), top = levels * F + 0.25, front = o.front ?? longest(outer), block = isBlock(levels, o.area), tint = [hex('#e8c98a'), hex('#9fc7a4'), hex('#e8c98a')][o.seed % 3];
+  const levels = Math.max(1, Math.min(10, Math.round(o.levels))), top = levels * F + 0.25, front = o.front ?? longest(outer), block = isBlock(levels, o.area), look = designOf(o.name), long = Math.max(...outer.map((p, i) => Math.hypot(outer[(i + 1) % outer.length][0] - p[0], outer[(i + 1) % outer.length][1] - p[1]))), tint = /annex b/i.test(o.name || '') ? hex('#a5d3b0') : hex('#efc98c');
+  const name = (P: Pt, L: number) => { if (o.name && o.sign && L > 5) { const uv = o.sign(o.name); if (uv) board(m, P, Math.min(L - 2, L / 2 + Math.min(L * 0.3, fine() ? 6.6 : 5)), fine() ? (gatehouse(L, levels, o.area, o.name) ? 7.2 : 4.9) : 3.6, uv); } };
+  if (look === 'annex') { outer.forEach((a, i) => { const { L, P } = frame(a, outer[(i + 1) % outer.length]); if (L < 0.3) return; if (L > 18 || L > long * 0.6) annexWall(m, P, L, levels, top, tint); else blankEnd(m, P, L, top); if (i === front) name(P, L); }); flatTop(m, outer, top); return; }
+  const hall = (d: Design, P: Pt, L: number, front: boolean) => {
+    if (d === 'legon') { const h = 6.4; if (front && L > 16) { plain(m, P, 0, L / 2 - h, levels, top, o.seed); legonFront(m, P, L / 2 - h, L / 2 + h, top); plain(m, P, L / 2 + h, L, levels, top, o.seed + 3); } else plain(m, P, 0, L, levels, top, o.seed + 1); }
+    else if (d === 'akuafo') { akuafoWall(m, P, 0, L, top, front ? L / 2 - 5.4 : -1); if (front && L > 16) akuafoPorch(m, P, L / 2); }
+    else if (front && L > 30) { sarbahGable(m, P, 0.6, 9.8, levels, top); kit(m, P).face(0, 0.6, 0, top, 0, WHITE); sarbahWing(m, P, 9.8, L - 9.8, levels, top); sarbahGable(m, P, L - 9.8, L - 0.6, levels, top); kit(m, P).face(L - 0.6, L, 0, top, 0, WHITE); plainDoor(m, P, L / 2); }
+    else sarbahWing(m, P, 0, L, levels, top);
+  };
   outer.forEach((a, i) => {
-    const b = outer[(i + 1) % outer.length], { L, P } = frame(a, b); if (L < 0.3) return; eaves(m, P, L, top, holes.length ? 0.6 : 1.0, !(block && L > 12));
-    if (block && L > 12) { grid(m, P, L, levels, top, tint); }
-    else if (i === front && gatehouse(L, levels, o.area)) {
-      const { half, out } = gatehouse(L, levels, o.area)!, c = L / 2, s0 = c - half, s1 = c + half, up = top + 0.55, Q: Pt = (s, z, d) => P(s, z, d + out), k = kit(m, Q);
+    const b = outer[(i + 1) % outer.length], { L, P } = frame(a, b); if (L < 0.3) return; eaves(m, P, L, top, holes.length ? 0.6 : 1.0, !look); if (look === 'legon') kit(m, P).bar(-0.5, L + 0.5, top - 0.02, top + 0.34, 0, 0.66, hex('#1f1917'));
+    if (look) { hall(look, P, L, i === front); }
+    else if (i === front && gatehouse(L, levels, o.area, o.name)) {
+      const { half, out } = gatehouse(L, levels, o.area, o.name)!, c = L / 2, s0 = c - half, s1 = c + half, up = top + 0.55, Q: Pt = (s, z, d) => P(s, z, d + out), k = kit(m, Q);
       plain(m, P, 0, s0, levels, top, o.seed + i); plain(m, P, s1, L, levels, top, o.seed + i + 3);
       entrance(m, Q, s0 + 1.5, s1 - 1.5, levels, up, 3); for (const [a, b] of [[s0, s0 + 1.5], [s1 - 1.5, s1]]) { k.face(a, b, 0, up, 0, WHITE); k.bar(a, b, 0, 0.45, 0, 0.06, STONE, 22); }
       k.side(s0, 0, up, -out, 0, WHITE, false); k.side(s1, 0, up, -out, 0, WHITE, true);
@@ -169,12 +177,12 @@ export function buildLegon(m: Mesh, outer: P2[], holes: P2[][], o: LegonOpts) {
       for (const [x, d] of [[s0 + 0.7, out + 0.7], [s0 + 5.3, out + 0.7], [s1 - 5.3, out + 0.7], [s1 - 0.7, out + 0.7]]) { const p = P(x, 0, d); m.cylinder(p, 0.24, 0.42, hex('#e8e2d6'), 10); m.blob([p[0], p[1], 0.62], 0.32, [0.3, 0.44, 0.17], 7, x, 1, 0.9, 1); }
       if (o.old) { const p = P(s1 + 3.2, 0, out + 5.5); m.cylinder(p, 0.09, 9.5, hex('#d9d9d6'), 8, 11); m.cylinder([p[0], p[1], 0], 0.32, 0.35, hex('#cfc7b8'), 10); }
     }
-    else if (i === front && L > 11 && o.area > 110) {
-      const bays = L > 26 ? 5 : 3, w = Math.min(L - 3, bays * 3.7), s0 = (L - w) / 2; entrance(m, P, s0, s0 + w, levels, top, bays); plain(m, P, 0, s0, levels, top, o.seed + i); plain(m, P, s0 + w, L, levels, top, o.seed + i + 3);
+    else if (i === front && L > 9 && o.area > 110) { // entrance not seen: a door under a slab
+      const c = L / 2, k = kit(m, P); plain(m, P, 0, c - 1.9, levels, top, o.seed + i); plain(m, P, c + 1.9, L, levels, top, o.seed + i + 3); k.face(c - 1.9, c + 1.9, 0, F + 0.2, 0, WHITE); plain(m, P, c - 1.9, c + 1.9, levels, top, o.seed + i, 1); plainDoor(m, P, c);
     } else plain(m, P, 0, L, levels, top, o.seed + i);
-    if (i === front && o.name && o.sign && L > 5) { const uv = o.sign(o.name); if (uv) board(m, P, Math.min(L - 2, L / 2 + Math.min(L * 0.3, fine() ? 6.6 : 5)), fine() ? (gatehouse(L, levels, o.area) ? 7.2 : 4.9) : 3.6, uv); }
+    if (i === front) name(P, L);
   });
-  for (const h of holes) hallGarden(m, h, !!o.old, o.seed);
-  for (const h of holes) h.forEach((a, i) => { const { L, P } = frame(a, h[(i + 1) % h.length]); if (L > 14 && i === longest(h) && o.old) dining(m, P, L, levels, top); else if (L > 5) verandah(m, P, L, levels, top); else if (L > 0.3) plain(m, P, 0, L, levels, top, o.seed + i); });
-  const st = { ...STYLES.generic, trim: hex('#3a2a22') }; if (holes.length) courtRoof(m, outer, holes, top, st); else hipRoof(m, outer, top, st);
+  for (const h of holes) hallGarden(m, h, look === 'akuafo' ? 'statue' : !!o.old && !look, o.seed);
+  for (const h of holes) h.forEach((a, i) => { const { L, P } = frame(a, h[(i + 1) % h.length]); if (L > 14 && i === longest(h) && look === 'akuafo') dining(m, P, L, levels, top); else if (look === 'sarbah') { if (L > 18 && i === longest(h)) sarbahHall(m, P, L, top); else sarbahWing(m, P, 0, L, levels, top); } else if (L > 5) verandah(m, P, L, levels, top); else if (L > 0.3) plain(m, P, 0, L, levels, top, o.seed + i); });
+  const st = { ...STYLES.generic, trim: hex('#3a2a22') }; if (holes.length) courtRoof(m, outer, holes, top, st); else if (!gableRoof(m, outer, top)) hipRoof(m, outer, top, st);
 }

@@ -101,7 +101,7 @@ function hallWall(m: Mesh, f: ReturnType<typeof frame>, levels: number, top: num
   if (Mesh.leafy && Mesh.sheet) { const tr = sh(pal.trim, 0.93), bar = (s0: number, s1: number, z: number, t: number, d: number) => m.box(P(s0, z, 0), [f.u[0], f.u[1], 0], [f.n[0], f.n[1], 0], s1 - s0, d, t, tr, 31, true, true), c0 = entU >= 0 ? m0 + entU * unit : L, c1 = entU >= 0 ? c0 + unit : L; for (let q = 1; q < levels; q++) { bar(0, c0, q * F - 0.06, 0.12, 0.06); if (c1 < L) bar(c1, L, q * F - 0.06, 0.12, 0.06); } bar(0, c0, PL, 0.06, 0.1); if (c1 < L) bar(c1, L, PL, 0.06, 0.1); eaves(m, P, L, top, 0.8, true); }
   // AC unit now and then
   if (seed % 3 === 0 && units > 1) m.box(P(m0 + unit + 6.2, 2 * F + 2.25, 0), [f.u[0], f.u[1], 0], [f.n[0], f.n[1], 0], 0.9, 0.3, 0.6, hex('#ecebe7'), 11);
-  if (entU >= 0) { const c = m0 + (entU + 0.5) * unit; hero === 'sey' ? seyEntrance(m, f, c, levels, top, name) : jnaEntrance(m, f, c, levels, top, name); }
+  if (entU >= 0) { const c = m0 + (entU + 0.5) * unit; jnaEntrance(m, f, c, levels, top, name, hero === 'sey'); }
 }
 
 function arch(s0: number, s1: number, zs: number, seg = 12): [number, number][] {
@@ -110,13 +110,13 @@ function arch(s0: number, s1: number, zs: number, seg = 12): [number, number][] 
   return out;
 }
 
-function jnaEntrance(m: Mesh, f: ReturnType<typeof frame>, c: number, levels: number, top: number, name?: string) {
+function jnaEntrance(m: Mesh, f: ReturnType<typeof frame>, c: number, levels: number, top: number, name?: string, sey = false) {
   const pal = PAL.jna, { P, u, n } = f, hw = 3.7, pj = 2.4, h = top + 0.6, pz = 2 * F - 0.1, wall = hex('#f3ecdc'), bar = hex('#2e211d'), glass = hex('#222a33');
   const g0 = c - 2.05, g1 = c + 2.05, gz0 = pz + 0.55, gzA = h - 2.75;
   // Tower from the second floor up: sides, soffit and front around the window
   m.quad(P(c - hw, pz, 0), P(c - hw, pz, pj), P(c - hw, h, pj), P(c - hw, h, 0), sh(wall, 0.9), 2);
   m.quad(P(c + hw, pz, pj), P(c + hw, pz, 0), P(c + hw, h, 0), P(c + hw, h, pj), sh(wall, 0.9), 2);
-  m.quad(P(c - hw, pz, 0), P(c + hw, pz, 0), P(c + hw, pz, pj), P(c - hw, pz, pj), sh(wall, 0.7), 2);
+  m.quad(P(c - hw, pz, 0), P(c + hw, pz, 0), P(c + hw, pz, pj), P(c - hw, pz, pj), sey ? PAL.sey.peach : sh(wall, 0.7), 2);
   rect(m, P, c - hw, c + hw, pz, gz0, pj, wall); rect(m, P, c - hw, g0, gz0, h, pj, wall); rect(m, P, g1, c + hw, gz0, h, pj, wall);
   rect(m, P, g0, g1, gz0, gzA, pj - 0.2, glass, 1);
   const ar = arch(g0, g1, gzA, 16);
@@ -139,39 +139,21 @@ function jnaEntrance(m: Mesh, f: ReturnType<typeof frame>, c: number, levels: nu
   m.quad(P(c - hw - ov, h - 0.3, pj + ov), P(c, ridge - 0.3, pj + ov), P(c, ridge, pj + ov + 0.02), P(c - hw - ov, h, pj + ov + 0.02), pal.fascia);
   m.quad(P(c, ridge - 0.3, pj + ov), P(c + hw + ov, h - 0.3, pj + ov), P(c + hw + ov, h, pj + ov + 0.02), P(c, ridge, pj + ov + 0.02), pal.fascia);
   // Paired white columns carrying the tower
-  for (const s of [-3.4, -2.6, 2.6, 3.4]) { m.cylinder(P(c + s, 0, pj - 0.25), 0.19, pz, pal.trim, 14); m.box(P(c + s - 0.26, 0, pj - 0.51), [u[0], u[1], 0], [n[0], n[1], 0], 0.52, 0.52, 0.3, pal.base, 0, true, true); }
+  for (const s of [-3.4, -2.6, 2.6, 3.4]) { m.cylinder(P(c + s, 0, pj - 0.25), sey ? 0.27 : 0.21, pz, pal.trim, 16); if (sey) m.cylinder(P(c + s, 0, pj - 0.25), 0.29, 0.55, hex('#b5653f'), 16); m.box(P(c + s - 0.26, 0, pj - 0.51), [u[0], u[1], 0], [n[0], n[1], 0], 0.52, 0.52, 0.3, pal.base, 0, true, true); }
+  if (sey) { // photo of the entrance: peach wall over white, one narrow and one wide top-hung window, blue board with the crest, two maroon glazed door sets, terracotta skirting
+    rect(m, P, c - hw + 0.02, c + hw - 0.02, 3.0, pz, 0.03, PAL.sey.peach); rect(m, P, c - hw + 0.02, c + hw - 0.02, PL, 3.0, 0.03, wall); rect(m, P, c - hw, c + hw, PL, PL + 0.1, 0.05, hex('#b5653f'), 0);
+    for (const [s0, s1] of [[c - 2.0, c - 1.05], [c - 0.75, c + 2.5]]) { rect(m, P, s0, s1, 4.55, 5.9, 0.05, pal.dark, 1); const n = Math.max(1, Math.round((s1 - s0) / 0.85)); for (let i = 0; i < n; i++) { const w = (s1 - s0) / n, x = s0 + i * w; m.quad(P(x + 0.05, 4.7, 0.36), P(x + w - 0.05, 4.7, 0.36), P(x + w - 0.05, 5.8, 0.09), P(x + 0.05, 5.8, 0.09), hex('#2c2a2b'), 1); } }
+    for (const [s0, n] of [[c - 2.05, 2], [c + 0.15, 3]]) { const w = n * 0.82; rect(m, P, s0, s0 + w, PL, 3.05, 0.05, PAL.sey.door, 0); for (let i = 0; i < n; i++) { rect(m, P, s0 + i * 0.82 + 0.1, s0 + i * 0.82 + 0.73, PL + 0.18, 2.42, 0.07, hex('#4c443c'), 1); rect(m, P, s0 + i * 0.82 + 0.1, s0 + i * 0.82 + 0.73, 2.55, 2.95, 0.07, pal.dark, 1); } }
+    sign(m, P, c - 0.4, 3.72, 0.1, 2.2, 0.52, name, true);
+  } else {
   // Entrance wall: dark windows above, name board, maroon doors, side grilles
   for (const s of [c - 2.1, c - 0.65, c + 0.8]) { rect(m, P, s, s + 1.3, 4.3, 5.6, 0.02, pal.dark, 1); rect(m, P, s + 0.62, s + 0.68, 4.3, 5.6, 0.04, bar, 11); }
   rect(m, P, c - 1.45, c + 1.45, PL, 3.05, 0.02, hex('#d8cbb0'), 2);
   for (const s of [c - 1.15, c + 0.05]) { rect(m, P, s, s + 1.1, PL, 2.75, 0.04, hex('#5e2b2c'), 0); rect(m, P, s + 0.14, s + 0.96, 1.0, 2.6, 0.06, hex('#39434d'), 1); }
   for (const s of [c - 2.25, c + 1.65]) { rect(m, P, s, s + 0.6, 1.0, 2.6, 0.02, sh(pal.grille, 0.6), 0); grid(m, P, s, s + 0.6, 1.0, 2.6, 0.04, pal.grille, 0.2, 0.035); }
   sign(m, P, c, 3.55, 0.08, 1.75, 0.45, name, true);
-  steps(m, f, c, hw + 0.3, pj - 0.2, 3);
-}
-
-function seyEntrance(m: Mesh, f: ReturnType<typeof frame>, c: number, levels: number, top: number, name?: string) {
-  const pal = PAL.sey, { P, u, n } = f, hw = 4.6, pj = 0.8;
-  // Peach entrance wall, recessed under an upper slab, with two pairs of maroon glass doors.
-  rect(m, P, c - hw, c + hw, 0, 2 * F + 0.4, pj, pal.peach);
-  m.quad(P(c - hw, 0, 0), P(c - hw, 0, pj), P(c - hw, 2 * F + 0.4, pj), P(c - hw, 2 * F + 0.4, 0), sh(pal.peach, 0.9), 2);
-  m.quad(P(c + hw, 0, pj), P(c + hw, 0, 0), P(c + hw, 2 * F + 0.4, 0), P(c + hw, 2 * F + 0.4, pj), sh(pal.peach, 0.9), 2);
-  rect(m, P, c - hw, c + hw, 2 * F + 0.4, top, pj, pal.wall);
-  for (const s0 of [c - 3.9, c - 0.9]) { // door sets
-    rect(m, P, s0, s0 + 2.6, PL, 3.3, pj + 0.02, pal.door, 0);
-    for (const k of [0, 1]) rect(m, P, s0 + 0.15 + k * 1.25, s0 + 1.2 + k * 1.25, PL + 0.25, 2.65, pj + 0.04, hex('#5d564c'), 1);
-    rect(m, P, s0 + 0.15, s0 + 2.45, 2.8, 3.2, pj + 0.04, hex('#3a3f46'), 1);
   }
-  // Upper storey: dark window band with posters-like glazing
-  rect(m, P, c - 3.8, c + 2.4, 4.6, 6.1, pj + 0.02, hex('#2a2422'), 1);
-  for (let s = c - 3.8; s <= c + 2.4; s += 1.55) rect(m, P, s - 0.05, s + 0.05, 4.6, 6.1, pj + 0.04, hex('#4b2a2c'), 11);
-  sign(m, P, c - 0.6, 3.55, pj + 0.05, 2.7, 0.6, name, true);
-  // Tall white columns in front
-  const pd = pj + 3.0, cz = levels >= 3 ? 3 * F : 2 * F;
-  for (const s of [c - hw + 0.4, c + hw - 0.4, c + hw + 1.6]) m.cylinder(P(s, 0, pd), 0.34, cz, pal.trim, 18);
-  m.box(P(c - hw - 0.4, cz, pj), [u[0], u[1], 0], [n[0], n[1], 0], 2 * hw + 2.6, pd - pj + 0.6, 0.4, pal.trim, 0, true, true);
-  // Light floor tiles and steps
-  m.box(P(c - hw - 0.5, 0, pj), [u[0], u[1], 0], [n[0], n[1], 0], 2 * hw + 3, pd - pj + 0.7, PL, hex('#e6ddd2'), 12);
-  steps(m, f, c + 0.6, hw + 1.6, pd + 0.7, 3);
+  steps(m, f, c, hw + 0.3, pj - 0.2, 3);
 }
 
 function sign(m: Mesh, P: Pf, c: number, z: number, d: number, hw: number, hh: number, name: string | undefined, crest: boolean) {

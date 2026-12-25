@@ -37,24 +37,24 @@ type Kit = ReturnType<typeof kitOn>;
 function runs(s0: number, s1: number, ok: (s: number) => boolean): [number, number][] { const out: [number, number][] = [], a = Math.min(s0, s1), b = Math.max(s0, s1); let from: number | null = null; for (let s = a; ; s += 1) { const S = Math.min(s, b), good = ok(S); if (good && from === null) from = S; if ((!good || S === b) && from !== null) { const e = good ? S : S - 1; if (e - from > 1.2) out.push([from, e]); from = null; } if (S === b) break; } return out; }
 
 /** The front of a building. s = 0 is the middle of its entrance, d runs outwards from the wall. */
-export function forecourt(m: Mesh, at: On, o: { left: number; right: number; half: number; depth: number; seed: number; block?: boolean; /** How far the entrance block stands forward. */ out?: number; free: (p: P2, r: number) => boolean; bare?: boolean }) {
+export function forecourt(m: Mesh, at: On, o: { left: number; right: number; half: number; depth: number; seed: number; block?: boolean; /** How far the entrance block stands forward. */ out?: number; free: (p: P2, r: number) => boolean; bare?: boolean; /** A garden wall with piers, lamps and planting: only where one has been seen. */ wall?: boolean }) {
   const k: Kit = kitOn(m, at, o.seed), ok = (s: number, d: number, r = 0) => o.free(at(s, d), r), pw = Math.min(o.half, 3.6), { depth } = o, po = o.out || 0;
   if (depth >= 2) { // paved apron before the arches, then a path with darker stone edges
     const ap = Math.min(3 + po, depth), hw = Math.min(o.half, po ? 7.6 : 9); if (!o.bare) { k.flat(-hw, hw, po + 0.36, ap, 0.05, WALK, 23); k.box(-hw, hw, po + 0.35, po + 0.8, 0, 0.09, k.tone(CAP)); if (depth > ap) k.flat(-pw, pw, ap, depth, 0.05, WALK, 23); }
-    for (const e of [-1, 1]) { if (depth > ap) k.box(e * pw, e * (pw + 0.28), ap, depth, 0, 0.075, BAND); k.box(e * hw, e * (hw + 0.24), po + 0.36, ap, 0, 0.075, BAND); if (hw > pw + 0.5) k.box(e * (pw + 0.28), e * hw, ap, ap + 0.24, 0, 0.075, BAND); if (depth > po + 3.4) k.planter(e * (pw + 0.75), ap + 0.85, 0.02, 1.05); }
+    for (const e of [-1, 1]) { if (depth > ap) k.box(e * pw, e * (pw + 0.28), ap, depth, 0, 0.075, BAND); k.box(e * hw, e * (hw + 0.24), po + 0.36, ap, 0, 0.075, BAND); if (hw > pw + 0.5) k.box(e * (pw + 0.28), e * hw, ap, ap + 0.24, 0, 0.075, BAND); if (o.wall && depth > po + 3.4) k.planter(e * (pw + 0.75), ap + 0.85, 0.02, 1.05); }
   }
   for (const [e, end] of [[-1, o.left], [1, o.right]]) {
     // Bed under the windows, held by a low kerb.
     const d0 = o.block ? 1.25 : 0.15, d1 = d0 + (o.block ? 1.5 : 1.85), from = o.block ? 4.4 : o.half + 0.5; if (end - from > 1.5) for (const [a, b] of runs(e * from, e * (end - 0.4), s => ok(s, d1 + 0.3))) { k.box(a, b, d1, d1 + 0.16, 0, 0.2, k.tone(CAP)); k.box(a, a + 0.14, d0, d1, 0, 0.2, k.tone(CAP)); k.box(b - 0.14, b, d0, d1, 0, 0.2, k.tone(CAP)); k.bed(a + 0.14, b - 0.14, d0, d1, 0.13); }
     if (depth < 8) continue;
     // Garden wall at the front with gate piers and lamps, planted on its inner side.
-    const w = depth - 0.8, far = Math.max(end, 12), wall = runs(e * (pw + 0.75), e * far, s => ok(s, w, 0.4)); for (const [a, b] of wall) { k.box(a, b, w - 0.2, w + 0.2, 0, 0.62, WALL, 28); k.cope(a - 0.04, b + 0.04, w - 0.27, w + 0.27, 0.62); k.bed(a + 0.3, b - 0.2, w - 0.25, w - 1.75, 0.03, 0.9); const n = Math.round((b - a) / 7); for (let i = 1; i < n; i++) k.pier(a + ((b - a) * i) / n, w, 0.78, 0.27); k.pier(e > 0 ? b : a, w, 0.78, 0.27); }
-    if (ok(e * (pw + 0.7), w, 0.4)) { k.pier(e * (pw + 0.7), w, 1.25, 0.34); k.lamp(e * (pw + 0.7), w, 1.38, 1.7); }
-    if (depth >= 9) { const c0 = 4.9 + po, c1 = w - 2.2; if (c1 - c0 > 1.5) k.clipped(e * (pw + 0.72), c0, e * (pw + 0.72), c1, 0.3); }
+    const w = depth - 0.8, far = Math.max(end, 12), wall = !o.wall ? [] : runs(e * (pw + 0.75), e * far, s => ok(s, w, 0.4)); for (const [a, b] of wall) { k.box(a, b, w - 0.2, w + 0.2, 0, 0.62, WALL, 28); k.cope(a - 0.04, b + 0.04, w - 0.27, w + 0.27, 0.62); k.bed(a + 0.3, b - 0.2, w - 0.25, w - 1.75, 0.03, 0.9); const n = Math.round((b - a) / 7); for (let i = 1; i < n; i++) k.pier(a + ((b - a) * i) / n, w, 0.78, 0.27); k.pier(e > 0 ? b : a, w, 0.78, 0.27); }
+    if (o.wall && ok(e * (pw + 0.7), w, 0.4)) { k.pier(e * (pw + 0.7), w, 1.25, 0.34); k.lamp(e * (pw + 0.7), w, 1.38, 1.7); }
+    if (o.wall && depth >= 9) { const c0 = 4.9 + po, c1 = w - 2.2; if (c1 - c0 > 1.5) k.clipped(e * (pw + 0.72), c0, e * (pw + 0.72), c1, 0.3); }
     const mids = e * (pw + Math.min(6.2, (far - pw) * 0.42)), md = 2 + (w - 2) * 0.48; if (ok(mids, md, 2)) k.grow(mids, md, (['frangi', 'broad', 'palm', 'frangi'] as const)[(o.seed + (e > 0 ? 1 : 0)) & 3], [5, 7.5, 7, 4.6][(o.seed + (e > 0 ? 1 : 0)) & 3]);
     if (far > 17 && ok(e * (far - 2.5), md, 2.4)) k.grow(e * (far - 2.5), md - 0.6, o.seed % 2 ? 'broad' : 'palm', o.seed % 2 ? 8.4 : 8);
     if (e > 0 && depth >= 6 && ok(pw + 0.75, 3.4 + po, 0)) { const p = at(-(pw + 0.8), Math.min(depth - 1.8, 5.6 + po)); bin(m, p[0], p[1]); }
-    if (depth >= 11 && ok(e * (pw + 2), md, 0)) k.bench(e * (pw + 1.75), md + 2.2 > w - 2.4 ? md : md + 1.6);
+    if (o.wall && depth >= 11 && ok(e * (pw + 2), md, 0)) k.bench(e * (pw + 1.75), md + 2.2 > w - 2.4 ? md : md + 1.6);
   }
   return k;
 }
