@@ -30,8 +30,10 @@ writeFileSync(join(dist, 'index.html'), readFileSync(join(root, 'index.html'), '
 cpSync(join(root, 'public'), dist, { recursive: true });
 
 const buildId = Date.now().toString(36);
-const sw = readFileSync(join(dist, 'sw.js'), 'utf8').replace('__BUILD_ID__', buildId).replaceAll("'ugnav-", campus.id === 'ug' ? "'ugnav-" : `'ugnav-${campus.id}-`).replaceAll('`ugnav-', campus.id === 'ug' ? '`ugnav-' : `\`ugnav-${campus.id}-`);
+const sw = readFileSync(join(dist, 'sw.js'), 'utf8').replaceAll('__BUILD_ID__', buildId).replaceAll("'ugnav-", campus.id === 'ug' ? "'ugnav-" : `'ugnav-${campus.id}-`).replaceAll('`ugnav-', campus.id === 'ug' ? '`ugnav-' : `\`ugnav-${campus.id}-`);
 writeFileSync(join(dist, 'sw.js'), sw);
+// Each build's page asks for its own app.js and app.css, so a saved copy of an older build is never used.
+writeFileSync(join(dist, 'index.html'), readFileSync(join(dist, 'index.html'), 'utf8').replace('./app.js"', `./app.js?v=${buildId}"`).replace('./app.css"', `./app.css?v=${buildId}"`));
 const mf = JSON.parse(readFileSync(join(dist, 'manifest.webmanifest'), 'utf8'));
 Object.assign(mf, { name: `${campus.appName} — ${campus.university}`, short_name: campus.appName, background_color: campus.brand.navy, theme_color: campus.brand.navy,
   description: `Campus map, step-by-step walking directions, timetable, GPA, exams, shuttles, events and an AI campus guide for ${campus.university}.` });

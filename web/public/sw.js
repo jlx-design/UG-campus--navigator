@@ -5,11 +5,13 @@ const VERSION = '__BUILD_ID__';
 const SHELL = `ugnav-shell-${VERSION}`;
 // Paths are relative to the SW's own location, so the app works at a domain root or under a sub-path (GitHub Pages).
 const BASE = new URL('./', self.location).pathname;
-const SHELL_FILES = ['', 'index.html', 'app.js', 'app.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'].map(p => BASE + p);
+const SHELL_FILES = ['', 'index.html', 'app.js?v=__BUILD_ID__', 'app.css?v=__BUILD_ID__', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'].map(p => BASE + p);
 const LIB_HOSTS = ['unpkg.com'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(SHELL).then(c => c.addAll(SHELL_FILES)));
+  // 'reload' skips the browser's own saved copies; take over at once so no phone stays on an old version.
+  self.skipWaiting();
+  e.waitUntil(caches.open(SHELL).then(c => c.addAll(SHELL_FILES.map(p => new Request(p, { cache: 'reload' })))));
 });
 self.addEventListener('message', e => { if (e.data === 'skipWaiting') self.skipWaiting(); });
 self.addEventListener('activate', e => {
@@ -22,7 +24,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url);
   // Navigation: network first, fall back to cached shell when offline.
   if (req.mode === 'navigate' && url.origin === location.origin) {
-    e.respondWith(fetch(req).catch(() => caches.match(BASE + 'index.html')));
+    e.respondWith(fetch(new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' })).catch(() => caches.match(BASE + 'index.html')));
     return;
   }
   // Same-origin static assets: stale-while-revalidate.
