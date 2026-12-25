@@ -5,9 +5,9 @@ import { ArchRenderer, Scene, FS, VS, SVS, NOISE, compile } from './render';
 export interface View { matrix: number[]; eye: number[]; right: number[]; up: number[]; fwd: number[]; tan: number; aspect: number; near: number; far: number }
 
 // Copies of one shape are placed by aInst (x, y, scale, turn); leaves vary a little in tone from copy to copy.
-const PLACE = 'attribute vec4 aInst; vec3 place(vec3 p){ float c = cos(aInst.w), s = sin(aInst.w); return vec3(c * p.x - s * p.y, s * p.x + c * p.y, p.z); }\n';
-const RVS = PLACE + VS.replace('vW = aPos; vNor = aNor; vCol = aCol;', 'vec3 P = place(aPos) * aInst.z + vec3(aInst.xy, 0.0); vW = P; vNor = place(aNor); vCol = aCol; if (aCol.a == 7.0 || aCol.a == 16.0) { float t = fract(sin(dot(aInst.xy, vec2(12.99, 78.23))) * 43758.5); vCol.rgb *= aInst.x == 0.0 && aInst.y == 0.0 ? vec3(1.0) : vec3(0.72 + 0.55 * t, 0.8 + 0.38 * t, 0.8 + 0.3 * t); }').replace(/vec4\(aPos, 1\.0\)/g, 'vec4(P, 1.0)');
-const RSVS = PLACE + SVS.replace('vec4(aPos, 1.0)', 'vec4(place(aPos) * aInst.z + vec3(aInst.xy, 0.0), 1.0)');
+const PLACE = 'attribute vec4 aInst; vec3 place(vec3 p){ float c = cos(aInst.w), s = sin(aInst.w); return vec3(c * p.x - s * p.y, s * p.x + c * p.y, p.z); }\nuniform vec3 uHill[2]; float hill(float x){ float z = 0.0; for (int i = 0; i < 2; i++) z += uHill[i].z * clamp((uHill[i].x - x) / max(uHill[i].x - uHill[i].y, 0.001), 0.0, 1.0); return z; }\n';
+const RVS = PLACE + VS.replace('vW = aPos; vNor = aNor; vCol = aCol;', 'vec3 P = place(aPos) * aInst.z + vec3(aInst.xy, 0.0); vW = P; vH = hill(P.x); vNor = place(aNor); vCol = aCol; if (aCol.a == 7.0 || aCol.a == 16.0) { float t = fract(sin(dot(aInst.xy, vec2(12.99, 78.23))) * 43758.5); vCol.rgb *= aInst.x == 0.0 && aInst.y == 0.0 ? vec3(1.0) : vec3(0.72 + 0.55 * t, 0.8 + 0.38 * t, 0.8 + 0.3 * t); }').replace(/vec4\(aPos, 1\.0\)/g, 'vec4(P + vec3(0.0, 0.0, vH), 1.0)').replace('varying vec2 vUV;', 'varying vec2 vUV; varying float vH;');
+const RSVS = PLACE + SVS.replace('void main(){', 'void main(){ vec3 P = place(aPos) * aInst.z + vec3(aInst.xy, 0.0); P.z += hill(P.x);').replace('vec4(aPos, 1.0)', 'vec4(P, 1.0)');
 const SKY = `
 vec3 skyCol(vec3 d){ float k = pow(1.0 - clamp(d.z, 0.0, 1.0), 3.0); return vec3(0.21, 0.39, 0.68) + vec3(0.46, 0.38, 0.20) * k; }`;
 const SKY_VS = `attribute vec2 aPos; varying vec2 vP; void main(){ vP = aPos; gl_Position = vec4(aPos, 0.99999, 1.0); }`;
@@ -39,7 +39,7 @@ void main(){ vec3 c = texture(uCol, p).rgb; float ao = 1.0;
   if (uOn > 0.5) { float z = lz(p), s = 0.0, w = 0.0; for (int x = -2; x <= 1; x++) for (int y = -2; y <= 1; y++) { vec2 q = p + (vec2(x, y) + 0.5) * uPx * 2.0; float k = exp(-abs(lz(q) - z) * 14.0 / (0.4 + z * 0.08)) + 1e-4; s += texture(uAO, q).r * k; w += k; } ao = s / w; }
   c *= mix(vec3(1.0), vec3(ao, ao * 0.995, ao * 0.985), 0.9); vec2 e = p - 0.5; c *= 1.0 - 0.22 * dot(e, e); o = vec4(c, 1.0); }`;
 
-const RFS = `#define REAL\n${FS.replace('void main() {', `${SKY}\nvoid main() {`)}`;
+const RFS = `#define REAL\n${FS.replace('varying vec2 vUV;', 'varying vec2 vUV; varying float vH;').replace(/uEye( - |, )vW/g, 'uEye$1(vW + vec3(0.0, 0.0, vH))').replace('void main() {', `${SKY}\nvoid main() {`)}`;
 /** The same light for the map layer, drawn straight into the map's own picture. */
 export const mapRenderer = (gl: WebGLRenderingContext) => { const r = new ArchRenderer(gl, RFS, RVS, RSVS); r.bias = 0.0011; return r; };
 
@@ -48,6 +48,11 @@ export class RealRenderer extends ArchRenderer {
   private tri: WebGLBuffer; private L2 = new Map<WebGLProgram, Record<string, any>>(); private t: any = null; private w = 0; private h = 0;
   /** 2 = everything, 1 = no corner shadows, 0 = no smoothing pass at all. */
   quality = 2;
+  /** The climbs of the ground: from x, to x, metres gained. Zero means flat. */
+  setHill(climbs: { a: number; b: number; h: number }[]) {
+    const G = this.gl, v = new Float32Array(6); climbs.slice(0, 2).forEach((c, i) => v.set([c.a, c.b, c.h], i * 3));
+    for (const p of [this.main, this.shadow]) { G.useProgram(p); G.uniform3fv(G.getUniformLocation(p, 'uHill[0]'), v); }
+  }
   constructor(gl: WebGLRenderingContext | WebGL2RenderingContext) {
     super(gl as WebGLRenderingContext, RFS, RVS, RSVS);
     this.g2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext ? gl : null; if (!this.g2) this.quality = 0;

@@ -126,9 +126,11 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
       }
     }
     // The main avenue, by its name on the map.
-    const main: P2[][] = []; for (const f of map.querySourceFeatures('openmaptiles', { sourceLayer: 'transportation_name' }) || []) { if (!/university avenue/i.test(String(f.properties?.name || ''))) continue; const g = f.geometry; for (const l of g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []) main.push(l.map((q: number[]) => toLocal(q[0], q[1]))); }
+    const main: P2[][] = []; for (const f of map.querySourceFeatures('openmaptiles', { sourceLayer: 'transportation_name' }) || []) { if (!/university avenue|danquah ave/i.test(String(f.properties?.name || ''))) continue; const g = f.geometry; for (const l of g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []) main.push(l.map((q: number[]) => toLocal(q[0], q[1]))); }
     const off = (p: P2) => { let d = 1e9; for (const l of main) for (let i = 1; i < l.length; i++) { const a = l[i - 1], b = l[i], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); d = Math.min(d, Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t)); } return d; };
     if (main.length) for (const r of roads) if (r.cls !== 'path' && r.cls !== 'service') { const mids = r.pts.slice(1).map((p, i): P2 => [(p[0] + r.pts[i][0]) / 2, (p[1] + r.pts[i][1]) / 2]); r.avenue = mids.filter(p => off(p) < 5).length > mids.length / 2; }
+    // Not named on every map: the road on the line from the Main Entrance to Commonwealth Hall.
+    if (!roads.some(r => r.avenue)) { const e = toLocal(-0.1813, 5.65064), h = toLocal(-0.1912, 5.6507); for (const r of roads) { if (r.cls === 'path' || r.cls === 'service') continue; const p = r.pts[0], q = r.pts[r.pts.length - 1], x = (p[0] + q[0]) / 2, y = (p[1] + q[1]) / 2; r.avenue = x > h[0] && x < e[0] && Math.abs(y - e[1]) < 24 && Math.abs(q[1] - p[1]) < 0.12 * Math.abs(q[0] - p[0]); } }
     return roads;
   }
   /** Woods, sports pitches and water from the map. */
@@ -309,7 +311,8 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
   function faceRoads(list: B[], roads: World['roads'], c: P2) {
     const far = (p: P2) => { let d = 1e9; for (const r of roads) if (r.cls !== 'path') for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); d = Math.min(d, Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t)); } return d; };
     for (const b of list) { const w = b.outer.map((p, i) => { const q = b.outer[(i + 1) % b.outer.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, n: P2 = [(q[1] - p[1]) / L, -(q[0] - p[0]) / L]; return { i, L, m: [(p[0] + q[0]) / 2 + n[0] * 4, (p[1] + q[1]) / 2 + n[1] * 4] as P2 }; }), long = Math.max(...w.map(x => x.L));
-      if (Math.hypot(b.cx - c[0], b.cy - c[1]) < 700) b.front = w.filter(x => x.L >= long * 0.55).map(x => ({ i: x.i, d: far(x.m) })).sort((x, y) => x.d - y.d)[0]?.i; }
+      if (Math.hypot(b.cx - c[0], b.cy - c[1]) < 700) b.front = w.filter(x => x.L >= long * 0.55).map(x => ({ i: x.i, d: far(x.m) })).sort((x, y) => x.d - y.d)[0]?.i;
+      if (/^commonwealth hall$/i.test(b.name || '')) { const e = w.filter(x => x.L > long * 0.3 && x.m[0] > b.cx && Math.abs(b.outer[x.i][0] - b.outer[(x.i + 1) % b.outer.length][0]) < x.L * 0.4).sort((x, y) => y.L - x.L)[0]; if (e) b.front = e.i; } } // it looks down the avenue, to the east
   }
   /** Buildings, roads and places around the map centre, for the walking view. */
   function world(): World {

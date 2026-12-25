@@ -8,6 +8,7 @@ import { COL, polygon, topiary, shrub, palm, gardenBed, croton, hedge, stoneWall
 import { isBlock, longest } from './legon';
 import { groundMap, plant, Scatter } from './scatter';
 import type { World, WorldBuilding } from './layer';
+import { Hill, breaks, buildHill, cutAt, findHill, heightAt, hillTrees, inHill, keepOff, median, theatreRing } from './hill';
 import { heart } from './hallcourt';
 import { Fit, inSquare, pushOut, squareTrees } from './square';
 import { LANDMARKS, SHEET_URL, at, garden, getBytes, landmarkFor, placeModel, swapIn, Pose } from './models';
@@ -95,7 +96,7 @@ export function startWalk(opts: WalkOptions) {
 
   // ── Static surroundings: grass, roads with pavements, trees, lamps ──
   function buildGround(w: World) {
-    const g = new Mesh(); g.quad([-1500, -1500, 0], [1500, -1500, 0], [1500, 1500, 0], [-1500, 1500, 0], COL.grass, 5); statics.push(R.upload(g.data));
+    const g = new Mesh(); g.quad([-1500, -1500, 0], [1500, -1500, 0], [1500, 1500, 0], [-1500, 1500, 0], COL.grass, 5); statics.push(R.upload(cutAt(g.data, breaks(hill))));
     const m = new Mesh();
     const strip = (a: P2, b: P2, hw: number, z: number, col: RGB, mat: number) => {
       const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.3) return; const u: P2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], n: P2 = [-u[1], u[0]];
@@ -112,8 +113,10 @@ export function startWalk(opts: WalkOptions) {
       if (r.cls !== 'service') { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), u: P2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
         for (let s = 2; s < L - 2; s += 6) strip([a[0] + u[0] * s, a[1] + u[1] * s], [a[0] + u[0] * (s + 2.4), a[1] + u[1] * (s + 2.4)], 0.08, 0.08, COL.line, 0); }
     }
-    if (m.data.length) statics.push(R.upload(m.data));
+    if (m.data.length) statics.push(R.upload(cutAt(m.data, breaks(hill))));
+    { const k = new Mesh(); Mesh.leafy = true; median(k, w.roads, wide); Mesh.leafy = false; if (k.data.length) statics.push(R.upload(cutAt(k.data, breaks(hill)))); }
     drawAreas(w);
+    if (hill) { const k = new Mesh(); Mesh.leafy = true; buildHill(k, hill); Mesh.leafy = false; const s = R.upload(k.data), c = hill.garden; if (c) { s.cx = c.x - c.L / 2 - 40; s.cy = c.y; s.r = c.L + 130; } statics.push(s); }
     const ground = groundMap(w, inRing), blocked = (x: number, y: number) => ground(x, y) > 1;
     const lib = w.buildings.find(b => b.site?.fit)?.site; square = lib ? { pose: lib.pose, fit: lib.fit! } : null;
     paved = w.buildings.filter(b => b.site).map(b => { const { l, pose } = b.site!, [s0, s1] = l.id === 'balme' ? [-40, 40] : l.id === 'greathall' ? [-20, 33] : [-5, 82], d = l.id === 'balme' ? 9 : l.id === 'greathall' ? 30.5 : 22.5; return [at(pose, s0, 0), at(pose, s1, 0), at(pose, s1, d), at(pose, s0, d)]; });
@@ -121,7 +124,8 @@ export function startWalk(opts: WalkOptions) {
       if (!b.name || Math.hypot(b.cx - s.x, b.cy - s.y) > b.r + 60) return false; let o: P2, n: P2, d = 24, half = 7; if (b.site) { const { l, pose } = b.site; o = at(pose, l.door, 0); n = pose.n; d = l.stand + 6; half = 16; } else { const e = b.front ?? longest(b.outer), p = b.outer[e], q = b.outer[(e + 1) % b.outer.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; n = [(q[1] - p[1]) / L, -(q[0] - p[0]) / L]; o = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; }
       const x = s.x - o[0], y = s.y - o[1], f = x * n[0] + y * n[1]; return f > 0 && f < d && Math.abs(x * n[1] - y * n[0]) < half; })); 
     if (square) { const q = square; scatter.spots = [...scatter.spots.filter(s => !inSquare(q.pose, q.fit, s.x, s.y)), ...squareTrees(q.pose, q.fit).filter(s => ground(s.x, s.y) < 3 || inSquare(q.pose, q.fit, s.x, s.y))]; }
-    scatter.open = (x, y) => { if (ground(x, y) > 3 || (square && inSquare(square.pose, square.fit, x, y))) return false; for (const r of w.roads) for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i]; if (segDist(x, y, a, b).d < (r.cls === 'path' ? 1.5 : r.aisle ? 7.6 : wide(r.cls) + 3)) return false; } return !paved.some(p => inRing(x, y, p)); }; Mesh.leafy = true;
+    if (hill) { const q = hill; scatter.spots = [...scatter.spots.filter(s => !inHill(q, s.x, s.y)), ...hillTrees(q)]; }
+    scatter.open = (x, y) => { if (ground(x, y) > 3 || inHill(hill, x, y) || (square && inSquare(square.pose, square.fit, x, y))) return false; for (const r of w.roads) for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i]; if (segDist(x, y, a, b).d < (r.cls === 'path' ? 1.5 : r.aisle ? 7.6 : wide(r.cls) + 3)) return false; } return !paved.some(p => inRing(x, y, p)); }; Mesh.leafy = true;
     const pond = w.toLocal(-0.1870479, 5.6510737); // listed as Balme Library Fountain; its size is judged from a photo
     if (!square && Math.hypot(pond[0], pond[1]) < 600 && !blocked(pond[0], pond[1])) { const t = new Mesh(); lilyPond(t, pond[0], pond[1], 15, 10); const sc = R.upload(t.data); sc.cx = pond[0]; sc.cy = pond[1]; sc.r = 20; statics.push(sc); }
     Mesh.leafy = false;
@@ -140,9 +144,10 @@ export function startWalk(opts: WalkOptions) {
       for (let i = 0; i < 40; i++) { const t0 = (i / 40) * 6.2832, t1 = ((i + 1) / 40) * 6.2832, c = (t: number, k: number) => P(ms + Math.cos(t) * k, md + Math.sin(t) * k); m.quad(c(t0, rad - w0), c(t0, rad + w0), c(t1, rad + w0), c(t1, rad - w0), white, 0); }
       if (big) { const bw = Math.min(20, (D - C) * 0.3), bd = Math.min(16.5, (B - A) * 0.16); box(A, A + bd, md - bw, md + bw); box(B - bd, B, md - bw, md + bw); }
     }
-    if (m.data.length) statics.push(R.upload(m.data));
+    if (m.data.length) statics.push(R.upload(cutAt(m.data, breaks(hill))));
   }
 
+  let hill: Hill | null = null; // Legon Hill, when Commonwealth Hall is in reach
   let square: { pose: Pose; fit: Fit } | null = null; // the library's square
   let paved: P2[][] = []; // forecourts, where no grass grows
   function frontage(m: Mesh, b: WorldBuilding, w: World) {
@@ -216,7 +221,9 @@ export function startWalk(opts: WalkOptions) {
       const w = await opts.load(to || undefined); if (stopped) return;
       const want = [...new Set(LANDMARKS.filter(l => w.places.some(p => l.name.test(p.name))).map(l => l.url))].filter(u => !models.has(u));
       await Promise.all(want.map(u => getBytes(u).then(b => models.set(u, b)).catch(e => console.warn('walk mode: model', e)))); if (stopped) return;
-      clearWorld(); w.buildings = swapIn(w.buildings, w.roads, w.places, models, w.toLocal, w.areas.filter(a => a.kind === 'water').map(a => a.ring)); world = w; items = w.buildings.map(b => ({ b }));
+      clearWorld(); w.buildings = swapIn(w.buildings, w.roads, w.places, models, w.toLocal, w.areas.filter(a => a.kind === 'water').map(a => a.ring)); world = w;
+      hill = findHill(w, inRing); R.setHill(hill ? hill.climbs : []); const seats = hill && theatreRing(hill); if (seats && hill!.theatre) w.buildings.push({ key: 'theatre', outer: seats, holes: [], cx: hill!.theatre[0], cy: hill!.theatre[1], r: 18, area: 300, levels: 1, kind: 'generic', seed: 1, hidden: true } as WorldBuilding);
+      items = w.buildings.map(b => ({ b }));
       buildGround(w); const t: P2 = to ? w.toLocal(to.lng, to.lat) : [0, 0]; spawn(w, t[0], t[1]); setDestination(dest); SUN = SUN0;
       // Arriving at a modelled building: stand before its entrance, with the sun on the front.
       const l = to && landmarkFor(to.name), site = l && w.buildings.find(b => b.site?.l === l)?.site;
@@ -224,6 +231,7 @@ export function startWalk(opts: WalkOptions) {
         SUN = unit([-p.u[0] * 0.5 - p.n[0] * 0.42, -p.u[1] * 0.5 - p.n[1] * 0.42, 0.76]); }
       else if (l && site) { const { u, n } = site.pose; [px, py] = collide(...at(site.pose, l.door, l.stand), w.buildings); face = yaw = Math.atan2(-n[0], -n[1]); pitch = -0.13;
         destXY = at(site.pose, l.door, 3); SUN = unit([-u[0] * 0.55 + n[0] * 0.6, -u[1] * 0.55 + n[1] * 0.6, 0.72]); }
+      else if (to && hill?.garden && /^commonwealth hall$/i.test(to.name)) { const g = hill.garden; [px, py] = [g.x + 0.5, g.y - 0.01]; face = yaw = -Math.PI / 2; pitch = 0.04; destXY = [g.x - g.L - 2, g.y]; SUN = unit([0.6, -0.5, 0.72]); } // at the foot of the hill, looking up
       else if (to) { // any other building: stand in front of its entrance if there is room
         const b = w.buildings.find(b => inside(t[0], t[1], b)) || w.buildings.find(b => b.holes.length && inRing(t[0], t[1], b.outer)); if (b) { const e = b.front ?? longest(b.outer), p = b.outer[e], q = b.outer[(e + 1) % b.outer.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, n: P2 = [(q[1] - p[1]) / L, -(q[0] - p[0]) / L], c: P2 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
           for (const d of [26, 20, 14]) { const x = c[0] + n[0] * d, y = c[1] + n[1] * d; if (w.buildings.some(o => inside(x, y, o) || inside(c[0] + n[0] * d * 0.5, c[1] + n[1] * d * 0.5, o))) continue; [px, py] = collide(x, y, w.buildings); face = yaw = Math.atan2(-n[0], -n[1]); pitch = -0.1; SUN = unit([n[1] * 0.55 + n[0] * 0.6, -n[0] * 0.55 + n[1] * 0.6, 0.72]); break; }
@@ -282,13 +290,13 @@ export function startWalk(opts: WalkOptions) {
     let ix = mx + kx, iy = my + ky; const mag = Math.min(1, Math.hypot(ix, iy)); moving = mag > 0.08;
     if (moving) {
       const a = yaw + Math.atan2(ix, iy), v = (run || keys.has('shift') ? 9 : 3.2) * mag, step = v * dt, n = Math.ceil(step / 0.3);
-      for (let i = 0; i < n; i++) { let x = px + (Math.sin(a) * step) / n, y = py + (Math.cos(a) * step) / n; [x, y] = collide(x, y, world.buildings); if (square) [x, y] = pushOut(square.pose, square.fit, x, y); if (Math.hypot(x, y) < 700) { px = x; py = y; } }
+      for (let i = 0; i < n; i++) { let x = px + (Math.sin(a) * step) / n, y = py + (Math.cos(a) * step) / n; [x, y] = collide(x, y, world.buildings); if (square) [x, y] = pushOut(square.pose, square.fit, x, y); if (hill) [x, y] = keepOff(hill, x, y); if (Math.hypot(x, y) < 700) { px = x; py = y; } }
       let d = a - face; d = Math.atan2(Math.sin(d), Math.cos(d)); face += d * Math.min(1, dt * 10); phase += step * 4.2;
     }
     if (t - lodAt > 350) { lodAt = t; updateDetail(25); }
     if (t - hudAt > 120) { hudAt = t; hud(); drawMini(); }
     // Camera at eye height, with a slight step motion.
-    const f = [Math.sin(yaw), Math.cos(yaw)], z = 1.7 + (moving ? Math.abs(Math.sin(phase)) * (run ? 0.045 : 0.025) : 0);
+    const f = [Math.sin(yaw), Math.cos(yaw)], z = heightAt(hill, px) + 1.7 + (moving ? Math.abs(Math.sin(phase)) * (run ? 0.045 : 0.025) : 0);
     const eye = [px, py, z], at = [px + f[0] * Math.cos(pitch) * 10, py + f[1] * Math.cos(pitch) * 10, z - Math.sin(pitch) * 10];
     if (scatter.update(px, py)) shadowX = 1e9;
     const seen = statics.filter(s => s.r === undefined || (Math.hypot(s.cx! - px, s.cy! - py) < 420 && (s.cx! - px) * f[0] + (s.cy! - py) * f[1] > -s.r - 12));
@@ -298,7 +306,7 @@ export function startWalk(opts: WalkOptions) {
       if (d < 90) casters.push(s);
       if (d < 25 || dx * f[0] + dy * f[1] + it.b.r > -12) { s.hi = false; visible.push(s); }
     }
-    if (Math.hypot(px - shadowX, py - shadowY) > 6 || Math.abs(Math.atan2(Math.sin(yaw - shadowYaw), Math.cos(yaw - shadowYaw))) > 0.5) { shadowYaw = yaw; shadowX = px; shadowY = py; light = sunMatrix(SUN as any, px + f[0] * 20, py + f[1] * 20, reach); R.shadowPass(casters, light, null, [0, 0, W, H]); }
+    if (Math.hypot(px - shadowX, py - shadowY) > 6 || Math.abs(Math.atan2(Math.sin(yaw - shadowYaw), Math.cos(yaw - shadowYaw))) > 0.5) { shadowYaw = yaw; shadowX = px; shadowY = py; const lift = heightAt(hill, px) / SUN[2]; light = sunMatrix(SUN as any, px + f[0] * 20 - SUN[0] * lift, py + f[1] * 20 - SUN[1] * lift, reach); R.shadowPass(casters, light, null, [0, 0, W, H]); }
     if (beacon && destXY && Math.hypot(destXY[0] - px, destXY[1] - py) > 120) visible.push(beacon); // the pole only guides from far off
     const aspect = W / H, fov = aspect < 1 ? 1.15 : 0.95;
     R.render(visible, viewOf(eye, at, fov, aspect), light, SUN, W, H, reach);
@@ -340,7 +348,7 @@ export function startWalk(opts: WalkOptions) {
     try { clearWorld(); scatter.destroy(); gl?.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* context already gone */ }
     root.remove(); opts.onExit();
   }
-  const api = { stop, debug: null as any };
+  const api = { stop, debug: null as any, jump(x: number, y: number, a: number, p = -0.05) { px = x; py = y; face = yaw = a; pitch = p; shadowX = 1e9; }, get hill() { return hill; } }; // used by the tests
   if (!gl) { busy.textContent = 'This phone cannot show the walking view. Tap Exit.'; busy.style.pointerEvents = 'none'; }
   else { R = new RealRenderer(gl); scatter = new Scatter(R); if (opts.quality !== undefined) R.quality = Math.min(R.quality, opts.quality); const img = new Image(); img.onload = () => { if (!stopped) R.setPhoto(img); }; img.src = SHEET_URL; raf = requestAnimationFrame(frame); void travel(dest); }
   return api;
