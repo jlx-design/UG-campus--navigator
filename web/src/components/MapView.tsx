@@ -67,10 +67,12 @@ export function MapView({ visible, apiRef, filter, site }: { visible: boolean; a
       load: to => new Promise((resolve, reject) => {
         let done = false;
         const read = () => { if (done) return; done = true; clearTimeout(limit); try { resolve(a.world()); } catch (e) { reject(e); } };
-        const limit = setTimeout(read, 9000);
+        const limit = setTimeout(read, 9000), t0 = Date.now();
         const c = to ? { lng: to.lng, lat: to.lat } : m.getZoom() < 15 ? { lng: CAMPUS_CENTER[0], lat: CAMPUS_CENTER[1] } : m.getCenter();
         m.jumpTo({ center: c, zoom: 16.5, pitch: 0, bearing: 0 });
         m.once('idle', read); m.triggerRepaint();
+        // Go as soon as the buildings here have arrived; labels and icons may still be loading.
+        m.once('render', () => { const look = () => { if (done) return; const src = m.getSource('openmaptiles'); if (src && Date.now() - t0 > 250 && m.isSourceLoaded('openmaptiles') && m.querySourceFeatures('openmaptiles', { sourceLayer: 'building' }).length) return read(); setTimeout(look, 120); }; setTimeout(look, 120); });
       }),
       onExit: () => { walking.current = null; a.pause(false); m.jumpTo(back); },
     });

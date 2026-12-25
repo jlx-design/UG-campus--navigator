@@ -12,7 +12,7 @@ import { ArchRenderer, Scene, sunMatrix } from './render';
 import { mapRenderer } from './real';
 import { mapPbr } from './pbr';
 import { ball } from './flora';
-import { Sheets, loadSurfaces, smaller } from './surfaces';
+import { Sheets, loadSurfaces } from './surfaces';
 import { groundMap, plant, Scatter } from './scatter';
 import { SignAtlas } from './signs';
 import { COL } from './environment';
@@ -234,7 +234,7 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
     id: LAYER, type: 'custom', renderingMode: '3d',
     onAdd(_m: any, ctx: any) {
       if (gl !== ctx || !R) { gl = ctx; signs = new SignAtlas(); setSignPainter(signs.get); setHeroSigns(signs.get); rich = null; Mesh.sheet = null;
-        if (typeof WebGL2RenderingContext !== 'undefined' && ctx instanceof WebGL2RenderingContext) try { const p = mapPbr(ctx as any); R = p; loadSurfaces().then(s => { if (R === p) { fresh = smaller(s, 512); map.triggerRepaint(); } }).catch(() => { /* plain colours stay */ }); rich = p; } catch (e) { console.warn('3D map: plainer drawing', e); R = mapRenderer(ctx); } else R = mapRenderer(ctx);
+        if (typeof WebGL2RenderingContext !== 'undefined' && ctx instanceof WebGL2RenderingContext) try { const p = mapPbr(ctx as any); R = p; loadSurfaces().then(s => { if (R === p) { fresh = s; map.triggerRepaint(); } }).catch(() => { /* plain colours stay */ }); rich = p; } catch (e) { console.warn('3D map: plainer drawing', e); R = mapRenderer(ctx); } else R = mapRenderer(ctx);
         scatter = new Scatter(R!); signsDirty = true; }
     },
     prerender(ctx: any) {

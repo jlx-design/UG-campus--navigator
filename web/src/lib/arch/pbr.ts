@@ -108,6 +108,8 @@ class Textured extends ArchRenderer {
   tex: Surfaces | null = null; protected spot = new Map<WebGLProgram, Record<string, any>>();
   constructor(gl: WebGLRenderingContext, fs: string, vs: string, svs: string, sfs: string) { super(gl, fs, vs, svs, sfs); }
   u(p: WebGLProgram, n: string) { let m = this.spot.get(p); if (!m) this.spot.set(p, (m = {})); return n in m ? m[n] : (m[n] = this.gl.getUniformLocation(p, n)); }
+  /** Swaps in another set that is already on the chip. */
+  swapSurfaces(t: Surfaces) { const g = this.gl, o = this.tex; this.tex = t; if (o) for (const x of [o.colour, o.relief, o.leaves]) g.deleteTexture(x); }
   setSurfaces(s: Sheets) { this.tex = uploadSurfaces(this.gl as unknown as WebGL2RenderingContext, s); }
   protected surfaces(p: WebGLProgram) {
     const g = this.gl as unknown as WebGL2RenderingContext; g.useProgram(p); g.uniform1f(this.u(p, 'uTex'), this.tex ? 1 : 0); g.uniform1i(this.u(p, 'uSurf'), 6); g.uniform1i(this.u(p, 'uBump'), 7); g.uniform1i(this.u(p, 'uLeaf'), 8); if (!this.tex) return;

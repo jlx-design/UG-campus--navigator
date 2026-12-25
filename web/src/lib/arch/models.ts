@@ -20,7 +20,8 @@ export interface Landmark {
   /** Row of the name board in the picture sheet (halls built to the same design). */
   board?: number;
 }
-export const SHEET_URL = 'photos/landmarks.jpg';
+declare const __ASSET_V__: string; const tag = typeof __ASSET_V__ === 'undefined' ? '' : `?v=${__ASSET_V__}`;
+export const SHEET_URL = `photos/landmarks.jpg${tag}`;
 const HALL = { url: 'models/jna.bin', solid: [[0, 76, -13.2, 0]] as Box[], levels: 4, middle: [38, -6.6] as P2, door: 26.16, stand: 21 };
 export const LANDMARKS: Landmark[] = [
   { ...HALL, id: 'jna', name: /^jean nelson aka hall$/i, board: 12 },
@@ -31,7 +32,14 @@ export const LANDMARKS: Landmark[] = [
 ];
 export const landmarkFor = (name?: string) => (name ? LANDMARKS.find(l => l.name.test(name.trim()) || (l.id === 'balme' && /^balme library$/i.test(name.trim()))) : undefined);
 
-export async function getBytes(url: string): Promise<ArrayBuffer> { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.arrayBuffer(); }
+const bytes = new Map<string, Promise<ArrayBuffer>>();
+/** A model file, asked for once and shared by the map and the walk. The packed copy is a fifth of the size. */
+export function getBytes(url: string): Promise<ArrayBuffer> {
+  let p = bytes.get(url); if (p) return p;
+  const plain = async () => { const r = await fetch(url + tag); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.arrayBuffer(); };
+  const packed = async () => { const r = await fetch(`${url}z${tag}`); if (!r.ok || !r.body) throw new Error(`${url}z: ${r.status}`); return new Response(r.body.pipeThrough(new (window as any).DecompressionStream('gzip'))).arrayBuffer(); };
+  p = ('DecompressionStream' in window ? packed().catch(plain) : plain()).catch(e => { bytes.delete(url); throw e; }); bytes.set(url, p); return p;
+}
 
 /** Where a model stands: origin and unit directions along the front (u) and outwards (n). */
 export interface Pose { o: P2; u: P2; n: P2 }

@@ -7,7 +7,7 @@ import { RealRenderer, View } from './real';
 import { PbrRenderer } from './pbr';
 import { ball } from './flora';
 import { forecourt, skirt } from './grounds';
-import { Sheets, loadSurfaces } from './surfaces';
+import { Sheets, forgetFull, loadSurfaces, uploadGently } from './surfaces';
 import { COL, polygon, topiary, shrub, palm, gardenBed, croton, hedge, stoneWall, lilyPond } from './environment';
 import { gatehouse, isBlock, longest } from './legon';
 import { groundMap, plant, Scatter } from './scatter';
@@ -222,9 +222,9 @@ export function startWalk(opts: WalkOptions) {
   }
 
   async function travel(to?: { id: string; name: string; lat: number; lng: number } | null) {
-    busy.hidden = false; busy.style.display = 'flex'; busy.textContent = 'Building the campus…';
+    busy.hidden = false; busy.style.display = 'flex'; busy.textContent = 'Building the campus…'; const wait = setTimeout(() => { if (!stopped && busy.style.display !== 'none') busy.textContent = 'Still downloading. The connection is slow; this part is only needed once.'; }, 7000);
     try {
-      const w = await opts.load(to || undefined); if (stopped) return;
+      const w = await (first || opts.load(to || undefined)); first = null; if (stopped) return;
       const want = [...new Set(LANDMARKS.filter(l => w.places.some(p => l.name.test(p.name))).map(l => l.url))].filter(u => !models.has(u));
       await Promise.all(want.map(u => getBytes(u).then(b => models.set(u, b)).catch(e => console.warn('walk mode: model', e)))); if (stopped) return;
       clearWorld(); w.buildings = swapIn(w.buildings, w.roads, w.places, models, w.toLocal, w.areas.filter(a => a.kind === 'water').map(a => a.ring)); world = w;
@@ -245,7 +245,7 @@ export function startWalk(opts: WalkOptions) {
       updateDetail(600); R.setSigns(w.signs()); shadowX = 1e9;
       if (!items.length) { busy.textContent = 'No buildings are mapped here yet. Tap Go to… or Exit.'; setTimeout(() => (busy.style.display = 'none'), 2500); }
       else busy.style.display = 'none';
-    } catch (e) { console.warn('walk mode', e); busy.textContent = 'Could not load this area. Check your connection, then tap Exit.'; busy.style.pointerEvents = 'none'; }
+    } catch (e) { console.warn('walk mode', e); busy.textContent = 'Could not load this area. Check your connection, then tap Exit.'; busy.style.pointerEvents = 'none'; } finally { clearTimeout(wait); }
   }
 
   function drawMini() {
@@ -353,6 +353,13 @@ export function startWalk(opts: WalkOptions) {
   const ku = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
   addEventListener('keydown', kd); addEventListener('keyup', ku);
 
+  let first: Promise<World> | null = null;
+  /** Once the walk is running, brings in the full-size surfaces bit by bit (not on data saver or small-memory phones). */
+  async function sharpen() {
+    const f = fine, c = (navigator as any).connection; if (!f || c?.saveData || /2g|3g/.test(c?.effectiveType || '') || ((navigator as any).deviceMemory || 8) <= 3) return;
+    await new Promise(r => setTimeout(r, 2500)); if (stopped) return;
+    try { const s = await loadSurfaces(true); const t = await uploadGently(gl as unknown as WebGL2RenderingContext, s, () => !stopped); forgetFull(); if (t && !stopped) f.swapSurfaces(t); } catch { /* the light set stays */ }
+  }
   let before = Mesh.sheet; // what the map was using, put back on exit
   function stop() {
     if (stopped) return; stopped = true; cancelAnimationFrame(raf); removeEventListener('keydown', kd); removeEventListener('keyup', ku);
@@ -361,9 +368,10 @@ export function startWalk(opts: WalkOptions) {
   }
   const api = { stop, debug: null as any, jump(x: number, y: number, a: number, p = -0.05) { px = x; py = y; face = yaw = a; pitch = p; shadowX = 1e9; }, get hill() { return hill; } }; // used by the tests
   if (!gl) { busy.textContent = 'This phone cannot show the walking view. Tap Exit.'; busy.style.pointerEvents = 'none'; }
-  else void (async () => { before = Mesh.sheet; let sheets: Sheets | null = null; const g2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext ? gl : null; busy.style.display = 'flex';
+  else void (async () => { before = Mesh.sheet; first = opts.load(dest || undefined); first.catch(() => {}); // the map data comes in while the surfaces download
+    let sheets: Sheets | null = null; const g2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext ? gl : null; busy.style.display = 'flex';
     if (g2) try { sheets = await loadSurfaces(); } catch (e) { console.warn('walk mode: surfaces', e); } if (stopped) return;
     if (g2 && sheets) try { fine = new PbrRenderer(g2); fine.setSurfaces(sheets); Mesh.sheet = ball; } catch (e) { console.warn('walk mode: plainer drawing', e); fine = null; } if (!fine) Mesh.sheet = null;
-    R = fine || new RealRenderer(gl); scatter = new Scatter(R); if (opts.quality !== undefined) R.quality = Math.min(R.quality, opts.quality); const img = new Image(); img.onload = () => { if (!stopped) R.setPhoto(img); }; img.src = SHEET_URL; raf = requestAnimationFrame(frame); void travel(dest); })();
+    R = fine || new RealRenderer(gl); scatter = new Scatter(R); if (opts.quality !== undefined) R.quality = Math.min(R.quality, opts.quality); const img = new Image(); img.onload = () => { if (!stopped) R.setPhoto(img); }; img.src = SHEET_URL; raf = requestAnimationFrame(frame); await travel(dest); void sharpen(); })();
   return api;
 }
