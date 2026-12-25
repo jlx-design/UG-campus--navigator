@@ -3,9 +3,9 @@
 // Windows, roofs, trees and lamps are illustrative; they are not surveyed.
 import { Mesh, P2, RGB, area2 } from './mesh';
 import { buildSimple, prepareRings, setSignPainter, STYLES, Kind } from './building';
-import { buildLegon } from './legon';
+import { buildLegon, gatehouse, isBlock, isOld } from './legon';
 import { inSquare, squareTrees } from './square';
-import { at, garden, getBytes, LANDMARKS, placeModel, SHEET_URL, Site, swapIn } from './models';
+import { at, garden, landmarkFor, getBytes, LANDMARKS, placeModel, SHEET_URL, Site, swapIn } from './models';
 import { buildHero, setHeroSigns, Hero } from './heroes';
 import { ArchRenderer, Scene, sunMatrix } from './render';
 import { mapRenderer } from './real';
@@ -14,11 +14,11 @@ import { SignAtlas } from './signs';
 import { COL } from './environment';
 
 export interface ArchPlace { id: string; name: string; category: string; lat: number; lng: number }
-interface B { key: string; outer: P2[]; holes: P2[][]; cx: number; cy: number; r: number; area: number; levels: number; kind: Kind; hero?: Hero; name?: string; place?: string; seed: number; front?: number; site?: Site; hidden?: boolean; detail?: Scene | null }
+interface B { key: string; outer: P2[]; holes: P2[][]; cx: number; cy: number; r: number; area: number; levels: number; kind: Kind; hero?: Hero; name?: string; place?: string; seed: number; front?: number; old?: boolean; site?: Site; hidden?: boolean; detail?: Scene | null }
 
 export type WorldBuilding = B;
 export interface World {
-  buildings: B[]; roads: { cls: string; pts: P2[]; aisle?: boolean }[]; areas: { kind: 'wood' | 'pitch' | 'water'; ring: P2[] }[]; places: { id: string; name: string; x: number; y: number }[]; directory: ArchPlace[];
+  buildings: B[]; roads: { cls: string; pts: P2[]; aisle?: boolean; avenue?: boolean }[]; areas: { kind: 'wood' | 'pitch' | 'water'; ring: P2[] }[]; places: { id: string; name: string; x: number; y: number }[]; directory: ArchPlace[];
   toLocal: (lng: number, lat: number) => P2; detail: (b: B) => Mesh; signs: () => HTMLCanvasElement;
 }
 
@@ -92,7 +92,7 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
     return out;
   }
   function classify(b: B) {
-    const inside = places.filter(p => { const [x, y] = toLocal(p.lng, p.lat); return Math.abs(x - b.cx) <= b.r + 2 && Math.abs(y - b.cy) <= b.r + 2 && inB(x, y, b); });
+    const inside = places.filter(p => { const [x, y] = toLocal(p.lng, p.lat); return Math.abs(x - b.cx) <= b.r + 2 && Math.abs(y - b.cy) <= b.r + 2 && inRing(x, y, b.outer); }); // a hall's pin often stands in its courtyard
     const rank = ['hall', 'library', 'administration', 'academic', 'lecture_hall'];
     inside.sort((a, c) => ((rank.indexOf(a.category) + 1) || 99) - ((rank.indexOf(c.category) + 1) || 99));
     const p = inside[0];
@@ -101,7 +101,7 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
     const def = b.kind === 'hall' ? 4 : b.kind === 'service' ? 1 : b.area > 600 ? 3 : 2;
     b.levels = h > 6.5 ? Math.min(10, Math.round(h / FLOOR)) : def;
     // The older halls are two or three storeys round courtyards; only the newer halls share the Jean Nelson Aka design.
-    const old = /\b(legon|akuafo|commonwealth|volta|mensah sarbah) hall\b/i.test(b.name || '') && !/annex/i.test(b.name || ''); if (old) b.levels = Math.min(b.levels, /sarbah/i.test(b.name!) ? 3 : 2);
+    b.old = isOld(b.name); if (b.old) { b.kind = 'hall'; b.levels = Math.min(b.levels, /sarbah/i.test(b.name!) ? 3 : 2); }
     if (b.kind === 'hall' && !b.holes.length && b.area > 250 && /\b(sey|nelson|limann|kwapong)\b/i.test(b.name || '')) b.hero = /\bsey\b/i.test(b.name!) ? 'sey' : 'jna';
   }
 
@@ -125,6 +125,10 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
         if (!seen.has(k)) { seen.add(k); roads.push({ cls: cls === 'track' ? 'path' : cls, pts, aisle: f.properties?.service === 'parking_aisle' }); }
       }
     }
+    // The main avenue, by its name on the map.
+    const main: P2[][] = []; for (const f of map.querySourceFeatures('openmaptiles', { sourceLayer: 'transportation_name' }) || []) { if (!/university avenue/i.test(String(f.properties?.name || ''))) continue; const g = f.geometry; for (const l of g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []) main.push(l.map((q: number[]) => toLocal(q[0], q[1]))); }
+    const off = (p: P2) => { let d = 1e9; for (const l of main) for (let i = 1; i < l.length; i++) { const a = l[i - 1], b = l[i], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); d = Math.min(d, Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t)); } return d; };
+    if (main.length) for (const r of roads) if (r.cls !== 'path' && r.cls !== 'service') { const mids = r.pts.slice(1).map((p, i): P2 => [(p[0] + r.pts[i][0]) / 2, (p[1] + r.pts[i][1]) / 2]); r.avenue = mids.filter(p => off(p) < 5).length > mids.length / 2; }
     return roads;
   }
   /** Woods, sports pitches and water from the map. */
@@ -143,7 +147,7 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
     if (b.site) { garden(m, b.site.l, b.site.pose, b.site.fit); const g = m.data, a = placeModel(b.site.l, b.site.data, b.site.pose), all = new Float32Array(a.length + g.length); all.set(a); all.set(g, a.length); (m as any).data = all; return m; }
     const named = b.place && b.name ? b.name : undefined;
     if (b.hero && !b.holes.length) buildHero(m, { ring: b.outer, hero: b.hero, levels: b.levels, seed: b.seed, name: named });
-    else buildLegon(m, b.outer, b.holes, { kind: b.kind, levels: b.levels, seed: b.seed, name: named, area: b.area, front: b.front, sign: signs ? signs.get : null });
+    else buildLegon(m, b.outer, b.holes, { kind: b.kind, levels: b.levels, seed: b.seed, name: named, area: b.area, front: b.front, old: b.old, sign: signs ? signs.get : null });
     return m;
   }
 
@@ -174,8 +178,8 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
       const key = `${list.length}|${Math.round(c[0] / 60)},${Math.round(c[1] / 60)}|${places.length}`;
       if (key === lastKey) return; lastKey = key;
       const next = new Map<string, B>();
-      fetchModels(); for (const b of list) classify(b);
-      if (models.size) list = swapIn(list, readRoads(FAR_R), localPlaces().filter(p => Math.hypot(p.x - c[0], p.y - c[1]) < FAR_R), models, toLocal, readAreas().filter(a => a.kind === 'water').map(a => a.ring));
+      fetchModels(); for (const b of list) classify(b); const roads = readRoads(FAR_R); faceRoads(list, roads, c);
+      if (models.size) list = swapIn(list, roads, localPlaces().filter(p => Math.hypot(p.x - c[0], p.y - c[1]) < FAR_R), models, toLocal, readAreas().filter(a => a.kind === 'water').map(a => a.ring));
       for (const b of list) { const old = buildings.get(b.key); if (old && old.name === b.name && old.kind === b.kind) { b.detail = old.detail; old.detail = null; } next.set(b.key, b); }
       for (const b of buildings.values()) free(b.detail);
       buildings = next;
@@ -301,16 +305,22 @@ export function createArch(map: any, opts: { onError: (e: unknown) => void }) {
     return null;
   }
 
+  /** Entrances look onto the nearest road: the closest of the longer walls. */
+  function faceRoads(list: B[], roads: World['roads'], c: P2) {
+    const far = (p: P2) => { let d = 1e9; for (const r of roads) if (r.cls !== 'path') for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); d = Math.min(d, Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t)); } return d; };
+    for (const b of list) { const w = b.outer.map((p, i) => { const q = b.outer[(i + 1) % b.outer.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, n: P2 = [(q[1] - p[1]) / L, -(q[0] - p[0]) / L]; return { i, L, m: [(p[0] + q[0]) / 2 + n[0] * 4, (p[1] + q[1]) / 2 + n[1] * 4] as P2 }; }), long = Math.max(...w.map(x => x.L));
+      if (Math.hypot(b.cx - c[0], b.cy - c[1]) < 700) b.front = w.filter(x => x.L >= long * 0.55).map(x => ({ i: x.i, d: far(x.m) })).sort((x, y) => x.d - y.d)[0]?.i; }
+  }
   /** Buildings, roads and places around the map centre, for the walking view. */
   function world(): World {
     if (!signs) { signs = new SignAtlas(); setSignPainter(signs.get); setHeroSigns(signs.get); }
     clearAll(); setOrigin();
     const list = readBuildings(); for (const b of list) classify(b);
     const roads = readRoads(800);
-    // Entrances look onto the nearest road: the closest of the longer walls.
-    const far = (p: P2) => { let d = 1e9; for (const r of roads) if (r.cls !== 'path') for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); d = Math.min(d, Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t)); } return d; };
-    for (const b of list) { const w = b.outer.map((p, i) => { const q = b.outer[(i + 1) % b.outer.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, n: P2 = [(q[1] - p[1]) / L, -(q[0] - p[0]) / L]; return { i, L, m: [(p[0] + q[0]) / 2 + n[0] * 4, (p[1] + q[1]) / 2 + n[1] * 4] as P2 }; }), long = Math.max(...w.map(x => x.L));
-      if (Math.hypot(b.cx, b.cy) < 700) b.front = w.filter(x => x.L >= long * 0.55).map(x => ({ i: x.i, d: far(x.m) })).sort((x, y) => x.d - y.d)[0]?.i; }
+    faceRoads(list, roads, [0, 0]);
+    // The gatehouses that stand forward of a front are solid too.
+    for (const b of [...list]) { if (b.front === undefined || b.hero || landmarkFor(b.name) || isBlock(b.levels, b.area)) continue; const p = b.outer[b.front], q = b.outer[(b.front + 1) % b.outer.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]), g = gatehouse(L, b.levels, b.area); if (!g) continue;
+      const u: P2 = [(q[0] - p[0]) / L, (q[1] - p[1]) / L], n: P2 = [u[1], -u[0]], P = (s: number, d: number): P2 => [p[0] + u[0] * (L / 2 + s) + n[0] * d, p[1] + u[1] * (L / 2 + s) + n[1] * d], m = P(0, g.out / 2); list.push({ key: `porch:${b.key}`, outer: [P(-g.half, g.out), P(g.half, g.out), P(g.half, -0.2), P(-g.half, -0.2)], holes: [], cx: m[0], cy: m[1], r: g.half + 1, area: g.half * 2 * g.out, levels: 1, kind: 'generic', seed: 1, hidden: true }); }
     return { buildings: list, roads, areas: readAreas(), toLocal, detail: detailMesh, signs: () => signs!.canvas,
       places: localPlaces(),
       directory: [...places].sort((a, b) => a.name.localeCompare(b.name)) };

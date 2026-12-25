@@ -8,6 +8,7 @@ import { COL, polygon, topiary, shrub, palm, gardenBed, croton, hedge, stoneWall
 import { isBlock, longest } from './legon';
 import { groundMap, plant, Scatter } from './scatter';
 import type { World, WorldBuilding } from './layer';
+import { heart } from './hallcourt';
 import { Fit, inSquare, pushOut, squareTrees } from './square';
 import { LANDMARKS, SHEET_URL, at, garden, getBytes, landmarkFor, placeModel, swapIn, Pose } from './models';
 
@@ -34,6 +35,7 @@ const CSS = `
 .wk .stick{position:absolute;left:22px;bottom:calc(28px + env(safe-area-inset-bottom));width:128px;height:128px;border-radius:50%;background:#ffffff55;border:2px solid #ffffffaa;touch-action:none}
 .wk .knob{position:absolute;left:36px;top:36px;width:56px;height:56px;border-radius:50%;background:#fff;box-shadow:0 2px 8px #0005;pointer-events:none}
 .wk .run{position:absolute;right:22px;bottom:calc(50px + env(safe-area-inset-bottom));width:76px;height:76px;padding:0;border-radius:50%}
+.wk .court{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(196px + env(safe-area-inset-bottom));padding:12px 16px;white-space:nowrap}.wk .court[hidden]{display:none}
 .wk .run.on{background:#1d4ed8;color:#fff}
 .wk .list{position:absolute;inset:calc(60px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));background:#fff;border-radius:18px;box-shadow:0 8px 30px #0005;display:none;flex-direction:column;padding:12px;gap:8px;z-index:3}
 .wk .list.open{display:flex}
@@ -75,12 +77,12 @@ export function startWalk(opts: WalkOptions) {
   root.innerHTML = `<style>${CSS}</style><canvas class="wk-3d"></canvas>
     <div class="top"><canvas class="map" width="224" height="224" aria-label="Small map"></canvas>
       <div class="col"><button data-a="exit">✕ Exit</button><button data-a="goto">Go to…</button></div></div>
-    <div class="where" hidden></div><div class="stick" aria-label="Move"><div class="knob"></div></div><button class="run">Run</button>
+    <div class="where" hidden></div><div class="stick" aria-label="Move"><div class="knob"></div></div><button class="run">Run</button><button class="court" data-a="court" hidden></button>
     <div class="list"><input placeholder="Search a place" aria-label="Search a place"><div class="rows"></div><button data-a="close">Close</button></div>
     <div class="busy">Building the campus…</div>`;
   document.body.appendChild(root);
   const $ = <T extends HTMLElement>(s: string) => root.querySelector(s) as T;
-  const cv = $<HTMLCanvasElement>('.wk-3d'), mini = $<HTMLCanvasElement>('.map'), mc = mini.getContext('2d')!, where = $('.where'), knob = $('.knob'), stick = $('.stick'), runBtn = $('.run'), list = $('.list'), rows = $('.rows'), busy = $('.busy'), search = $<HTMLInputElement>('input');
+  const cv = $<HTMLCanvasElement>('.wk-3d'), mini = $<HTMLCanvasElement>('.map'), mc = mini.getContext('2d')!, where = $('.where'), knob = $('.knob'), stick = $('.stick'), runBtn = $('.run'), courtBtn = $('.court'), list = $('.list'), rows = $('.rows'), busy = $('.busy'), search = $<HTMLInputElement>('input');
   const gl = (cv.getContext('webgl2', { antialias: false, alpha: false }) || cv.getContext('webgl', { antialias: true, alpha: false })) as WebGLRenderingContext | null;
 
   let R: RealRenderer, scatter: Scatter, world: World | null = null, items: Item[] = [], statics: Scene[] = [], models = new Map<string, ArrayBuffer>(), SUN = SUN0, scale = 1.5, slow = 20, seenFrames = 0, prev = 0, beacon: Scene | null = null;
@@ -115,7 +117,7 @@ export function startWalk(opts: WalkOptions) {
     const ground = groundMap(w, inRing), blocked = (x: number, y: number) => ground(x, y) > 1;
     const lib = w.buildings.find(b => b.site?.fit)?.site; square = lib ? { pose: lib.pose, fit: lib.fit! } : null;
     paved = w.buildings.filter(b => b.site).map(b => { const { l, pose } = b.site!, [s0, s1] = l.id === 'balme' ? [-40, 40] : l.id === 'greathall' ? [-20, 33] : [-5, 82], d = l.id === 'balme' ? 9 : l.id === 'greathall' ? 30.5 : 22.5; return [at(pose, s0, 0), at(pose, s1, 0), at(pose, s1, d), at(pose, s0, d)]; });
-    scatter.clear(); scatter.spots = plant(w, ground, wide).filter(s => /car|lamp|croton|hedge/.test(s.k) || !w.buildings.some(b => { // keep the view of an entrance clear
+    scatter.clear(); scatter.spots = plant(w, ground, wide).filter(s => /lamp|croton|hedge/.test(s.k) || !w.buildings.some(b => { // keep the view of an entrance clear
       if (!b.name || Math.hypot(b.cx - s.x, b.cy - s.y) > b.r + 60) return false; let o: P2, n: P2, d = 24, half = 7; if (b.site) { const { l, pose } = b.site; o = at(pose, l.door, 0); n = pose.n; d = l.stand + 6; half = 16; } else { const e = b.front ?? longest(b.outer), p = b.outer[e], q = b.outer[(e + 1) % b.outer.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; n = [(q[1] - p[1]) / L, -(q[0] - p[0]) / L]; o = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; }
       const x = s.x - o[0], y = s.y - o[1], f = x * n[0] + y * n[1]; return f > 0 && f < d && Math.abs(x * n[1] - y * n[0]) < half; })); 
     if (square) { const q = square; scatter.spots = [...scatter.spots.filter(s => !inSquare(q.pose, q.fit, s.x, s.y)), ...squareTrees(q.pose, q.fit).filter(s => ground(s.x, s.y) < 3 || inSquare(q.pose, q.fit, s.x, s.y))]; }
@@ -223,7 +225,7 @@ export function startWalk(opts: WalkOptions) {
       else if (l && site) { const { u, n } = site.pose; [px, py] = collide(...at(site.pose, l.door, l.stand), w.buildings); face = yaw = Math.atan2(-n[0], -n[1]); pitch = -0.13;
         destXY = at(site.pose, l.door, 3); SUN = unit([-u[0] * 0.55 + n[0] * 0.6, -u[1] * 0.55 + n[1] * 0.6, 0.72]); }
       else if (to) { // any other building: stand in front of its entrance if there is room
-        const b = w.buildings.find(b => inside(t[0], t[1], b)); if (b) { const e = b.front ?? longest(b.outer), p = b.outer[e], q = b.outer[(e + 1) % b.outer.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, n: P2 = [(q[1] - p[1]) / L, -(q[0] - p[0]) / L], c: P2 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+        const b = w.buildings.find(b => inside(t[0], t[1], b)) || w.buildings.find(b => b.holes.length && inRing(t[0], t[1], b.outer)); if (b) { const e = b.front ?? longest(b.outer), p = b.outer[e], q = b.outer[(e + 1) % b.outer.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, n: P2 = [(q[1] - p[1]) / L, -(q[0] - p[0]) / L], c: P2 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
           for (const d of [26, 20, 14]) { const x = c[0] + n[0] * d, y = c[1] + n[1] * d; if (w.buildings.some(o => inside(x, y, o) || inside(c[0] + n[0] * d * 0.5, c[1] + n[1] * d * 0.5, o))) continue; [px, py] = collide(x, y, w.buildings); face = yaw = Math.atan2(-n[0], -n[1]); pitch = -0.1; SUN = unit([n[1] * 0.55 + n[0] * 0.6, -n[0] * 0.55 + n[1] * 0.6, 0.72]); break; }
           destXY = [c[0] + n[0] * 2, c[1] + n[1] * 2]; } }
       updateDetail(600); R.setSigns(w.signs()); shadowX = 1e9;
@@ -243,11 +245,25 @@ export function startWalk(opts: WalkOptions) {
     if (destXY) { const dx = destXY[0] - px, dy = destXY[1] - py, d = Math.hypot(dx, dy), m = Math.min(1, 62 / (d || 1)); mc.fillStyle = '#f59e0b'; mc.beginPath(); mc.arc(px + dx * m, py + dy * m, 6, 0, 7); mc.fill(); }
     mc.restore(); mc.save(); mc.translate(W / 2, W / 2); mc.rotate(face - yaw); mc.fillStyle = '#1d4ed8'; mc.strokeStyle = '#fff'; mc.lineWidth = 3; mc.beginPath(); mc.moveTo(0, -14); mc.lineTo(10, 11); mc.lineTo(0, 5); mc.lineTo(-10, 11); mc.closePath(); mc.fill(); mc.stroke(); mc.restore();
   }
+  // Halls built round a court: a button at the gate leads in, and out again.
+  let gate: { b: WorldBuilding; into: boolean } | null = null;
+  const front = (b: WorldBuilding) => { const e = b.front ?? longest(b.outer), p = b.outer[e], q = b.outer[(e + 1) % b.outer.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; return { c: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] as P2, n: [(q[1] - p[1]) / L, -(q[0] - p[0]) / L] as P2 }; };
+  const court = (b: WorldBuilding) => b.holes.map(h => ({ h, ...heart(h) })).sort((x, y) => y.r - x.r)[0];
+  function findGate() {
+    gate = null; for (const b of world!.buildings) { if (!b.holes.length || Math.hypot(b.cx - px, b.cy - py) > b.r + 28 || court(b).r < 6) continue; const { c, n } = front(b); if (inRing(px, py, court(b).h)) { gate = { b, into: false }; break; } const x = px - c[0], y = py - c[1], f = x * n[0] + y * n[1]; if (f > 0 && f < 28 && Math.abs(x * n[1] - y * n[0]) < 9) gate = { b, into: true }; }
+    courtBtn.hidden = !gate; if (gate) { const t = gate.into ? 'Enter the courtyard' : 'Leave the courtyard'; if (courtBtn.textContent !== t) courtBtn.textContent = t; }
+  }
+  function passThrough() {
+    if (!gate || !world) return; const { b, into } = gate, { c, n } = front(b);
+    if (into) { const k = court(b), d = Math.min(k.r - 1.6, 11); [px, py] = collide(k.p[0] + n[0] * d, k.p[1] + n[1] * d, world.buildings); face = yaw = Math.atan2(k.p[0] - px, k.p[1] - py); } else { [px, py] = collide(c[0] + n[0] * 9, c[1] + n[1] * 9, world.buildings); face = yaw = Math.atan2(n[0], n[1]); }
+    pitch = -0.08; shadowX = 1e9; findGate();
+  }
   function hud() {
-    if (!world) return;
+    if (!world) return; findGate();
     let text = '';
     if (destXY && dest) { const d = Math.hypot(destXY[0] - px, destXY[1] - py); text = d < 25 ? `You've reached ${dest.name}` : `${dest.name} · ${Math.round(d / 5) * 5} m`; }
     else { let best = 45, name = ''; for (const p of world.places) { const d = Math.hypot(p.x - px, p.y - py); if (d < best) { best = d; name = p.name; } } text = name ? `Near ${name}` : ''; }
+    if (gate && !gate.into && gate.b.name) text = `${gate.b.name} courtyard`;
     if (Math.hypot(px, py) > 680) text = 'Edge of this area · tap Go to… to travel further';
     where.textContent = text; where.hidden = !text;
   }
@@ -311,6 +327,7 @@ export function startWalk(opts: WalkOptions) {
   root.addEventListener('click', e => {
     const a = (e.target as HTMLElement).closest('button')?.dataset.a; if (!a) return;
     if (a === 'exit') stop();
+    else if (a === 'court') passThrough();
     else if (a === 'goto') { list.classList.add('open'); fill(); }
     else if (a === 'close') { list.classList.remove('open'); search.blur(); }
   });

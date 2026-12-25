@@ -2,12 +2,17 @@
 // louvred shutters, round-arched entrances under an upper verandah, stone footings, blue name boards on posts; and the
 // long hostel blocks with a balcony grid. Outlines are real map outlines; doors and windows are representative.
 import { Mesh, P2, RGB, V3 } from './mesh';
+import { hallGarden } from './hallcourt';
 import { courtRoof, hipRoof, SignFn, STYLES } from './building';
 
 const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
 const WHITE = hex('#f6f2ea'), SHADE = hex('#ded8cc'), DARK = hex('#2a201b'), LOUVRE = hex('#3f2d25'), STONE = hex('#c39a63'), CAP = hex('#cfc7b8'), FLOORC = hex('#b9ab98'), GLASS = hex('#232a33'), AC = hex('#dcdcd8');
 const F = 3.3;
-export interface LegonOpts { levels: number; seed: number; name?: string; kind: string; area: number; sign: SignFn | null; /** Which wall holds the entrance; the longest if not given. */ front?: number }
+export interface LegonOpts { levels: number; seed: number; name?: string; kind: string; area: number; sign: SignFn | null; /** Which wall holds the entrance; the longest if not given. */ front?: number; /** One of the first halls, with a planted court and a three-arch gatehouse. */ old?: boolean }
+export const OLD = /\b(legon|akuafo|commonwealth|volta|mensah sarbah|sarbah) (hall )?(main|hall)\b/i;
+export const isOld = (name = '') => OLD.test(name) && !/annex|church|chapel|mosque|library|dinn?ing|joint|field|ict|laundromat|caf|car park/i.test(name);
+/** The three-arch block standing forward of a long front: its half width and how far it comes out. */
+export const gatehouse = (L: number, levels: number, area: number) => (L > 27 && levels <= 3 && area > 380 ? { half: 7.9, out: 2.2 } : null);
 
 type Pt = (s: number, z: number, d: number) => V3;
 /** One wall seen from outside: s runs left to right, d outwards. */
@@ -90,6 +95,17 @@ function verandah(m: Mesh, P: Pt, L: number, levels: number, top: number) {
   }
 }
 
+/** The hall's great room along one side of the court: tall doors between slim fins, a strip of barred windows under the eaves. */
+function dining(m: Mesh, P: Pt, L: number, levels: number, top: number) {
+  const k = kit(m, P), n = Math.max(3, Math.round(L / 3.9)), W = L / n, D = 0.5, z1 = Math.min(3.0, top - 1.8), hi0 = top - 1.35, hi1 = top - 0.35;
+  k.face(0, L, hi1, top, 0, WHITE); k.flat(0, L, hi1, -D, 0, SHADE, 2, false); k.flat(0, L, 0.1, -D, 0.5, FLOORC, 12);
+  for (let i = 0; i < n; i++) { const a = i * W, c = a + W / 2, door = i % 2 === 0, w = door ? 1.05 : 0.55, z0 = door ? 0.12 : 0.9;
+    k.face(a, c - w, 0, hi0, -D, WHITE); k.face(c + w, a + W, 0, hi0, -D, WHITE); k.face(c - w, c + w, z1, hi0, -D, WHITE); if (!door) k.face(c - w, c + w, 0, z0, -D, WHITE);
+    k.face(c - w, c + w, z0, z1, -D - 0.12, DARK, 1); for (let q = 0; q <= (door ? 4 : 2); q++) { const x = c - w + (2 * w * q) / (door ? 4 : 2); k.face(Math.max(c - w, x - 0.05), Math.min(c + w, x + 0.05), z0, z1, -D - 0.08, LOUVRE, 0); } if (door) k.face(c - w, c + w, z0, 0.95, -D - 0.07, LOUVRE, 24);
+    k.face(a, a + W, hi0, hi1, -D, GLASS, 1); for (let q = 0; q < 9; q++) k.face(a + (W * (q + 0.5)) / 9 - 0.03, a + (W * (q + 0.5)) / 9 + 0.03, hi0, hi1, -D + 0.03, DARK, 0); k.bar(a, a + W, hi0 - 0.1, hi0, -D, -D + 0.14, WHITE, 2); }
+  for (let i = 0; i <= n; i++) { const s = Math.max(0.13, Math.min(L - 0.13, i * W)); k.bar(s - 0.13, s + 0.13, 0, hi1, -D, 0, WHITE, 2); }
+}
+
 /** Hostel block face: a grid of deep balconies between white fins, coloured dado, shuttered ground floor. */
 function grid(m: Mesh, P: Pt, L: number, levels: number, top: number, tint: RGB) {
   const k = kit(m, P), bays = Math.max(1, Math.round((L - 0.6) / 3.5)), W = L / bays, D = 1.5;
@@ -120,11 +136,21 @@ export function buildLegon(m: Mesh, outer: P2[], holes: P2[][], o: LegonOpts) {
   outer.forEach((a, i) => {
     const b = outer[(i + 1) % outer.length], { L, P } = frame(a, b); if (L < 0.3) return;
     if (block && L > 12) { grid(m, P, L, levels, top, tint); }
+    else if (i === front && gatehouse(L, levels, o.area)) {
+      const { half, out } = gatehouse(L, levels, o.area)!, c = L / 2, s0 = c - half, s1 = c + half, up = top + 0.55, Q: Pt = (s, z, d) => P(s, z, d + out), k = kit(m, Q);
+      plain(m, P, 0, s0, levels, top, o.seed + i); plain(m, P, s1, L, levels, top, o.seed + i + 3);
+      entrance(m, Q, s0 + 1.5, s1 - 1.5, levels, up, 3); for (const [a, b] of [[s0, s0 + 1.5], [s1 - 1.5, s1]]) { k.face(a, b, 0, up, 0, WHITE); k.bar(a, b, 0, 0.45, 0, 0.06, STONE, 22); }
+      k.side(s0, 0, up, -out, 0, WHITE, false); k.side(s1, 0, up, -out, 0, WHITE, true);
+      const g = (s: number, d: number): P2 => { const p = P(s, 0, d); return [p[0], p[1]]; }; hipRoof(m, [g(s0, out), g(s1, out), g(s1, -5.5), g(s0, -5.5)], up, { ...STYLES.generic, trim: hex('#3a2a22') });
+      for (const [x, d] of [[s0 + 0.7, out + 0.7], [s0 + 5.3, out + 0.7], [s1 - 5.3, out + 0.7], [s1 - 0.7, out + 0.7]]) { const p = P(x, 0, d); m.cylinder(p, 0.24, 0.42, hex('#e8e2d6'), 10); m.blob([p[0], p[1], 0.62], 0.32, [0.3, 0.44, 0.17], 7, x, 1, 0.9, 1); }
+      if (o.old) { const p = P(s1 + 3.2, 0, out + 5.5); m.cylinder(p, 0.09, 9.5, hex('#d9d9d6'), 8, 11); m.cylinder([p[0], p[1], 0], 0.32, 0.35, hex('#cfc7b8'), 10); }
+    }
     else if (i === front && L > 11 && o.area > 110) {
       const bays = L > 26 ? 5 : 3, w = Math.min(L - 3, bays * 3.7), s0 = (L - w) / 2; entrance(m, P, s0, s0 + w, levels, top, bays); plain(m, P, 0, s0, levels, top, o.seed + i); plain(m, P, s0 + w, L, levels, top, o.seed + i + 3);
     } else plain(m, P, 0, L, levels, top, o.seed + i);
     if (i === front && o.name && o.sign && L > 5) { const uv = o.sign(o.name); if (uv) board(m, P, Math.min(L - 2, L / 2 + Math.min(L * 0.3, 5)), 3.6, uv); }
   });
-  for (const h of holes) h.forEach((a, i) => { const { L, P } = frame(a, h[(i + 1) % h.length]); if (L > 5) verandah(m, P, L, levels, top); else if (L > 0.3) plain(m, P, 0, L, levels, top, o.seed + i); });
+  for (const h of holes) hallGarden(m, h, !!o.old, o.seed);
+  for (const h of holes) h.forEach((a, i) => { const { L, P } = frame(a, h[(i + 1) % h.length]); if (L > 14 && i === longest(h) && o.old) dining(m, P, L, levels, top); else if (L > 5) verandah(m, P, L, levels, top); else if (L > 0.3) plain(m, P, 0, L, levels, top, o.seed + i); });
   const st = { ...STYLES.generic, trim: hex('#3a2a22') }; if (holes.length) courtRoof(m, outer, holes, top, st); else hipRoof(m, outer, top, st);
 }

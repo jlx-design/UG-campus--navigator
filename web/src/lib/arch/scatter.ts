@@ -101,6 +101,10 @@ export function plant(w: Pick<World, 'roads'>, ground: (x: number, y: number) =>
     else for (let s = 20; s < L - 10; s += 45) { if (R() > 0.3) continue; const e = R() < 0.5 ? -1 : 1, x = a[0] + u[0] * s + u[1] * e * hw * 0.5, y = a[1] + u[1] * s - u[0] * e * hw * 0.5; if (near(x, y)) out.push({ k: `car${Math.floor(R() * 5)}` as Kind, x, y, s: 1, a: dir + (e > 0 ? 0 : Math.PI) }); }
     // Royal palms line the main roads; side roads mix them with old shade trees and crotons.
     const avenue = r.cls !== 'service' && r.cls !== 'minor', step = avenue ? 11 : 13; let n = 0;
+    if (r.avenue) { // a regular line of old trees with lamps between; the second carriageway keeps only its outer side
+      for (let s = 6; s < L; s += 12, n++) for (const e of [-1, 1]) { const x = a[0] + u[0] * s - u[1] * e * (hw + 5.6), y = a[1] + u[1] * s + u[0] * e * (hw + 5.6), key = `${Math.round(x / 7)},${Math.round(y / 7)}`; if (!near(x, y) || taken.has(key)) continue; taken.add(key); if (ground(x, y) === 4 || ground(x - u[1] * e * 2, y + u[0] * e * 2) > 2 && ground(x, y) > 2) continue; const h = R(); out.push({ k: `shade${n % 3}` as Kind, x, y, s: 1.02 + h * 0.28, a: h * 30 });
+        if (n % 3 === 1) { const X = a[0] + u[0] * (s + 6) - u[1] * e * (hw + 2.6), Y = a[1] + u[1] * (s + 6) + u[0] * e * (hw + 2.6); if (ground(X, Y) < 4) out.push({ k: 'lamp', x: X, y: Y, s: 1.1, a: dir + (e > 0 ? -Math.PI / 2 : Math.PI / 2) }); } }
+      continue; }
     for (let s = 5; s < L; s += step, n++) for (const e of [-1, 1]) {
       const off = hw + 3.8, x = a[0] + u[0] * s - u[1] * e * off, y = a[1] + u[1] * s + u[0] * e * off, key = `${Math.round(x / 8)},${Math.round(y / 8)}`; if (!near(x, y) || taken.has(key)) continue; taken.add(key);
       const c = [x + u[1] * -e * 2.6, y + u[0] * e * 2.6] as P2; if (ground(x, y) === 4 || ground(c[0], c[1]) > 1) continue; const h = R();
